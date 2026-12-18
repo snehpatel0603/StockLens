@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>StockLens · Research</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{background:#0c131e;color:#edf1fa;margin:5vh auto;padding:0 5%;max-width:900px;font:16px system-ui}
+header,form,div{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:36px;font-size:22px}
+a,b{color:#67e8c5}a{font-size:14px}input,button,article{background:#162335;color:inherit;border:1px solid #293a51;border-radius:10px;padding:14px;font:inherit}
+input{flex:1;min-width:130px}button{cursor:pointer}form button{background:#67e8c5;color:#091520;font-weight:bold}
+article{flex:1;min-width:110px}strong{font-size:23px;display:block;margin-top:6px}
+small,p{color:#b4c4d8;line-height:1.6}h1{letter-spacing:-1px}h2{margin-top:32px;font-size:18px}#matches{margin:16px 0}#returns article{flex:1 0 13%}
+</style>
+<header><span>Stock<b>Lens</b> / Research</span><a href="/docs">API docs ↗</a></header>
+<form><input id="q" aria-label="Ticker or company" placeholder="Search imported tickers or companies"><button>Search</button></form>
+<div id="matches"></div><p id="status" role="status"></p>
+<main hidden><h1></h1><div id="summary"></div><h2>Annualized returns</h2><div id="returns"></div>
+<h2>Experimental model</h2><div id="metrics"></div><p id="detail"></p></main>
+<script>
+const get=id=>document.getElementById(id),main=document.querySelector('main');
+const pct=x=>x==null?'—':(100*x).toFixed(2)+'%';
+function cards(id,values){
+ get(id).replaceChildren(...values.map(([label,value])=>{
+ const box=document.createElement('article'),title=document.createElement('small'),number=document.createElement('strong');
+ title.textContent=label;number.textContent=value;box.append(title,number);return box;
+ }));
+}
+let seq=0;
+async function load(symbol){
+ const token=++seq;
+ main.hidden=true;get('status').textContent='Loading…';
+ try{
+ const r=await fetch(symbol?'/api/research/'+encodeURIComponent(symbol):'/api/search?q='+encodeURIComponent(get('q').value));
+ if(!r.ok)throw Error();
+ const data=await r.json();
+ if(token!==seq)return;
+ if(!symbol){
+ get('matches').replaceChildren(...data.map(row=>{
+ const button=document.createElement('button');button.textContent=row.symbol+' · '+row.name;
+ button.onclick=()=>load(row.symbol);return button;
+ }));
+ if(data.length)return load(data[0].symbol);
+ get('status').textContent='No matching history. Import a CSV or run the demo seed command.';return;
+ }
+ get('status').textContent=(data.synthetic?'DEMO · Simulated data · ':'Imported snapshot · ')+data.source+' · As of '+data.as_of;
+ document.querySelector('h1').textContent=data.name+' / '+data.symbol;
+ cards('summary',[['Last close (USD)','$'+data.last_close.toFixed(2)],['Drawdown from peak',pct(data.drawdown)]]);
+ cards('returns',Object.entries(data.annualized).map(([y,v])=>[y+'Y',pct(v)]));
+ const m=data.model,ok=m.status==='experimental';
+ cards('metrics',ok?[[m.horizon_rows+'-session estimate',pct(m.estimated_return)],['Mean absolute error',pct(m.mae)],['Zero-return error',pct(m.zero_return_mae)]]:[]);
+ get('detail').textContent=ok?m.model+' · '+m.test_windows+' historical test windows. Lower error is better. Research only.':'Requires '+m.required_rows+' daily observations.';
+ main.hidden=false;
+ }catch{if(token===seq)get('status').textContent='Could not load the research API.'}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();load()};load();
+</script></html>
