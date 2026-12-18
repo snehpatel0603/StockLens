@@ -57,7 +57,7 @@ The range reflects chosen valuation discounts. It has no calibrated probability 
 
 ## Optional Yahoo Finance starting value
 
-The on-demand lookup can suggest a per-share cash-flow estimate for the user to review. The parser uses the latest 12-month fiscal period no later than the quote date. All inputs must match on fiscal date and USD reporting currency. The proposal is withheld for an incomplete period, a period more than 548 days old, a stock split on or after that period end, or a nonpositive or out-of-bounds estimate.
+The on-demand lookup can suggest a per-share cash-flow estimate for the user to review. The parser uses the latest 12-month fiscal period no later than the quote date. All inputs must match on fiscal date and USD reporting currency. The proposal is withheld for an incomplete period, a period more than 548 days old, a stock split on or after that period end, nonpositive underlying free cash flow (including when borrowing makes FCFE positive), or a nonpositive or out-of-bounds estimate.
 
 ```text
 Estimated FCFE/share =

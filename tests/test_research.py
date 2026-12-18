@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from stocklens import model, store
-from stocklens.api import annualized, app
+from stocklens import model, store, yahoo
+from stocklens.api import app
 from stocklens.ingest import sample
+from stocklens.research import annualized
 
 
 @pytest.fixture
@@ -16,15 +17,15 @@ def client(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-def test_demo(client):
-    assert client.get("/api/search").json() == []
-    assert client.get("/api/research/NOPE").status_code == 404
+def test_local_fixture_is_never_used_by_online_research(client, monkeypatch):
     store.replace("TEST", "Example Co", "fixture", sample(4), synthetic=True)
-    assert client.get("/api/search?q=example").json()[0]["symbol"] == "TEST"
-    report = client.get("/api/research/test").json()
-    assert report["synthetic"] and report["as_of"] == "2024-12-31"
-    assert len(report["annualized"]) == 10 and report["annualized"]["10"] is not None
-    assert report["model"]["test_windows"] > 10
+    assert store.search("example")[0]["symbol"] == "TEST"
+
+    def offline(*args):
+        raise yahoo.ProviderError("Provider unavailable")
+
+    monkeypatch.setattr(yahoo, "market", offline)
+    assert client.get("/api/research/TEST").status_code == 502
     assert client.get("/").status_code == 200
 
 
@@ -37,9 +38,6 @@ def test_snapshot_atomic(client):
     with pytest.raises(ValueError):
         store.replace("T", "Co", "fixture", [("2024-03-01", 5, float("nan"))])
     assert store.history("T") == [bar]
-    r = client.get("/api/research/T").json()
-    assert r["last_close"] == 125 and r["annualized"]["1"] is None
-    assert r["model"]["status"] == "insufficient_history"
 
 
 def test_calendar():

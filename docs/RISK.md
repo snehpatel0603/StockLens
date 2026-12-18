@@ -1,6 +1,6 @@
 # Risk and wealth scenarios
 
-Both calculations use **all adjusted closes in the supplied snapshot**, ending on its as-of date. They describe a single fully invested asset. Rates, drawdowns and probabilities are fractions. For example, 0.02 is 2%. Prices must be positive and finite and supplied in increasing session order.
+Both calculations use **the most recent gap-free sequence of completed adjusted closes**, ending on its as-of date. They describe a single fully invested asset. Rates, drawdowns and probabilities are fractions. For example, 0.02 is 2%. Prices must be positive and finite and supplied in increasing session order.
 
 These functions count consecutive observations as trading sessions. Check the data provider's calendar and corporate-action handling before interpreting the output. A missing observation merges multiple sessions into a single observed return. A split or dividend that the vendor missed can distort every downstream calculation. For a historical study, truncate the input to information available at the evaluation date.
 

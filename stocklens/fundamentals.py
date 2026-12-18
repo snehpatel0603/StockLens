@@ -27,7 +27,7 @@ def unavailable(reason: str, fiscal_end: date | None = None) -> dict:
     }
 
 
-def _annual_reports(payload: dict, as_of: date) -> dict:
+def _annual_reports(payload: dict, as_of: date, expected_symbol: str | None) -> dict:
     series = payload["timeseries"]
     if series.get("error"):
         raise ValueError("Yahoo Finance returned a financial statement error.")
@@ -46,7 +46,7 @@ def _annual_reports(payload: dict, as_of: date) -> dict:
                 if key in report and report[key] != row:
                     raise ValueError("Conflicting entries for the same fiscal period.")
                 report[key] = row
-    if len(symbols) > 1:
+    if len(symbols) > 1 or (expected_symbol and symbols != {expected_symbol}):
         raise ValueError("Conflicting tickers in annual statements.")
     return reports
 
@@ -97,11 +97,17 @@ def _components(report: dict) -> dict:
     }
 
 
-def parse(payload: dict, as_of: date, splits: list[tuple[date, float]]) -> dict:
+def parse(
+    payload: dict,
+    as_of: date,
+    splits: list[tuple[date, float]],
+    *,
+    expected_symbol: str | None = None,
+) -> dict:
     """Propose an unnormalized annual FCFE proxy only for the current snapshot."""
     fiscal = None
     try:
-        reports = _annual_reports(payload, as_of)
+        reports = _annual_reports(payload, as_of, expected_symbol)
         if not reports:
             return unavailable("No recent annual statements are available.")
         fiscal = max(reports)
@@ -112,6 +118,11 @@ def parse(payload: dict, as_of: date, splits: list[tuple[date, float]]) -> dict:
                 "A subsequent split makes the per-share basis uncertain.", fiscal
             )
         inputs = _components(reports[fiscal])
+        if inputs["free_cash_flow"] <= 0:
+            return unavailable(
+                "Nonpositive free cash flow. Borrowing alone cannot support this automatic scenario.",
+                fiscal,
+            )
         total = inputs["free_cash_flow"] + inputs["net_borrowing"]
         if inputs["preferred_dividends"] is not None:
             total += inputs["preferred_dividends"]
@@ -127,8 +138,6 @@ def parse(payload: dict, as_of: date, splits: list[tuple[date, float]]) -> dict:
             "Annual statement data are incomplete or unreadable.", fiscal
         )
     reason = "One fiscal year only. Check net borrowing, dilution, and sustainable cash flow."
-    if inputs["free_cash_flow"] <= 0:
-        reason += " Net borrowing offsets nonpositive free cash flow."
     if inputs["preferred_dividends"] is None:
         reason += " Preferred dividends unreported and excluded."
     return {

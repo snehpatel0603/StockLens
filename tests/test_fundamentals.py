@@ -119,3 +119,13 @@ def test_no_invalid_proposal(invalid):
 )
 def test_provider_error(payload):
     assert parse(payload, TODAY, [])["status"] == "unavailable"
+
+
+def test_no_valuation_on_wrong_symbol_or_debt_funded_fcf():
+    assert parse(data(), TODAY, [], expected_symbol="OTHER")["status"] == "unavailable"
+    fields = BASE | {
+        "annualOperatingCashFlow": 30,
+        "annualFreeCashFlow": -10,
+        "annualNetIssuancePaymentsOfDebt": 30,
+    }
+    assert parse(data(fields), TODAY, [])["status"] == "unavailable"

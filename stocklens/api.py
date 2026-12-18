@@ -1,53 +1,70 @@
-from bisect import bisect_right
+"""Online-only research API. No CSV/demo or SQLite lookup on any request path."""
+
 from datetime import date
 from pathlib import Path
 
-import numpy as np
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from . import model, store
+from . import research, valuation, yahoo
 
-app = FastAPI(title="StockLens")
+ROOT = Path(__file__).parent
+app = FastAPI(title="StockLens", version="2.0")
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
-def annualized(days, prices, years):
-    end = days[-1]
-    try:
-        target = end.replace(year=end.year - years)
-    except ValueError:
-        target = end.replace(year=end.year - years, day=28)
-    i = bisect_right(days, target) - 1
-    if i < 0 or (target - days[i]).days > 7:
-        return None
-    return float((prices[-1] / prices[i]) ** (365.2425 / (end - days[i]).days) - 1)
+@app.exception_handler(yahoo.ProviderError)
+async def provider_error(request, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    return JSONResponse(
+        {"detail": "; ".join(f"{e['loc'][-1]}: {e['msg']}" for e in exc.errors())},
+        status_code=422,
+    )
 
 
 @app.get("/")
 def home():
-    return FileResponse(Path(__file__).with_name("index.html"))
+    return FileResponse(ROOT / "index.html")
 
 
 @app.get("/api/search")
-def search(q: str = ""):
-    return store.search(q.strip())
+def search(q: str = Query(min_length=1, max_length=80)):
+    """Find USD equity candidates by ticker or company. Confirm the ticker before valuation."""
+    if not q.strip():
+        raise HTTPException(422, "Enter a ticker or company.")
+    return yahoo.search(q)
+
+
+@app.get("/api/quote/{symbol}")
+def quote(symbol: str):
+    """Yahoo regular-market observation, possibly delayed, plus last completed close."""
+    return research.quote(yahoo.market(symbol))
 
 
 @app.get("/api/research/{symbol}")
-def research(symbol: str):
-    symbol = symbol.upper()
-    asset = next((r for r in store.search(symbol) if r["symbol"] == symbol), None)
-    if not asset:
-        raise HTTPException(404, "No imported history for this ticker")
-    rows = store.history(symbol)
-    days = [date.fromisoformat(r[0]) for r in rows]
-    p = np.array([r[2] for r in rows])
+def analyze(
+    symbol: str,
+    horizon: int = Query(252, ge=1, le=2520),
+    risk_free_rate: float = Query(0, ge=-0.05, le=0.50),
+):
+    """On-demand per-ticker analysis. Risk-free rate is effective annual, in decimals."""
+    return research.report(yahoo.market(symbol), horizon, risk_free_rate)
+
+
+@app.post("/api/valuation/{symbol}")
+def value(symbol: str, assumptions: valuation.Assumptions, as_of: date | None = None):
+    """Recalculate one scenario using the closing share price, independent of ML."""
+    snapshot = research.quote(yahoo.market(symbol))
+    if not snapshot["as_of"] or (as_of and as_of != snapshot["as_of"]):
+        raise HTTPException(409, "No matching close. Refresh the research data first.")
     return {
-        **asset,
-        "as_of": days[-1],
-        "last_close": rows[-1][1],
-        "currency": "USD",
-        "annualized": {n: annualized(days, p, n) for n in range(1, 11)},
-        "drawdown": float(p[-1] / p.max() - 1),
-        "model": model.evaluate(p),
+        "symbol": snapshot["symbol"],
+        "as_of": snapshot["as_of"],
+        **valuation.calculate(assumptions, snapshot["last_close"]),
     }
