@@ -18,7 +18,7 @@ def providers(symbol=None):
         yield "Tiingo", key
     if token := os.getenv("EODHD_API_TOKEN"):
         yield "EODHD", token
-    elif symbol == "AAPL":
+    elif symbol in ("AAPL", "AMZN", "TSLA"):
         # Public documentation token only supports selected examples.
         yield "EODHD", "demo"
 

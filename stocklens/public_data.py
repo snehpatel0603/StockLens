@@ -31,6 +31,9 @@ def _get(source, url, params=None):
                 },
                 timeout=8,
             )
+            if response.status_code == 403:
+                # Hosted ranges may be denied. Avoid repeating rejected requests.
+                _until[source] = monotonic() + 900
             if response.status_code == 429:
                 _until[source] = monotonic() + yahoo._retry_seconds(
                     response.headers.get("Retry-After")
