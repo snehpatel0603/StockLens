@@ -110,3 +110,16 @@ python -m pytest -q
 Tests use generated inputs and mocked Yahoo responses. They cover price revisions, look-ahead checks, calendar gaps, first-day listings, valuation arithmetic, delayed trading, fees and deterministic risk calculations. Real Yahoo calls are kept out of CI.
 
 Research results are historical and assumption-dependent. Adjusted prices and financial statements can be revised. The provider does not supply point-in-time vintages here. A single-symbol study does not represent a survivorship-bias-free investment universe.
+
+## Personal Alpaca access
+
+The owner-only view at `/personal/` uses Alpaca for completed daily bars, with a separate cache and protected API. The public site keeps its existing feeds. [Alpaca prohibits redistributing its API data](https://alpaca.markets/support/redistribute-alpaca-api). Keep the personal view private. Use HTTPS and a private browser window on shared computers. Close all private windows when finished because browsers can remember Basic authentication.
+
+Set these secrets on the server under Render → Environment, then save and deploy.
+
+- `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` from the paper trading dashboard
+- `STOCKLENS_PASSWORD` with a separate randomly generated ASCII password of at least 20 characters
+
+Sign in as `owner` using only the StockLens password. Never enter an API key into the browser login prompt. On startup a background check requests MSFT history and logs success or a sanitized error. Keys go only to the Alpaca data host. No balance, positions or trading endpoints are used.
+
+The adapter requests consolidated SIP daily history with a 20-minute buffer after market close. If denied, it tries the IEX feed and labels the result. IEX covers one venue and can differ from the consolidated close. Adjusted bars supply returns and a matching unadjusted daily bar supplies the last dollar close. History starts no earlier than 2016. Automatic cash-flow valuation remains unavailable on these price-only inputs. Manual scenarios still work.
