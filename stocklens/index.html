@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/static/icon.svg" />
+    <title>StockLens · Equity research</title>
+    <link rel="stylesheet" href="/static/app.css" />
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="/" aria-label="StockLens home"
+          ><svg
+            viewBox="0 0 40 40"
+            width="34"
+            height="34"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3.7"
+          >
+            <circle cx="17" cy="17" r="14" />
+            <path d="M4 21l9-8 6 6 10-10M27 27l10 10" /></svg
+          >StockLens</a
+        >
+        <form id="search" role="search">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            stroke="currentColor"
+            stroke-width="2"
+            fill="none"
+          >
+            <circle cx="10" cy="10" r="7" />
+            <path d="M15 15l6 6" />
+          </svg>
+          <input
+            id="query"
+            aria-label="Search Yahoo Finance by ticker or company"
+            placeholder="Ticker or company name"
+            autocomplete="off"
+            maxlength="80"
+            required
+          />
+          <button>Analyze</button>
+          <div id="choices" hidden></div>
+        </form>
+        <a class="api" href="/docs">API docs</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="status" role="status" hidden></div>
+      <section id="company" hidden>
+        <div class="identity">
+          <div>
+            <div class="line">
+              <h1 id="ticker"></h1>
+              <small id="exchange" class="tag"></small>
+            </div>
+            <div id="name"></div>
+          </div>
+          <div class="quote">
+            <div id="price"></div>
+            <small id="quote-date"></small>
+          </div>
+        </div>
+        <div id="source"></div>
+        <div id="warning" class="notice" hidden></div>
+        <nav aria-label="Research">
+          <button data-page="overview">Overview</button>
+          <button data-page="forecast">ML &amp; backtest</button>
+          <button data-page="value">Valuation</button>
+          <button data-page="risk">Risk lab</button>
+        </nav>
+        <section id="overview">
+          <div class="grid">
+            <article>
+              <div class="line spread">
+                <h2>Closing price</h2>
+                <div class="segments" id="ranges">
+                  <button>1M</button><button>6M</button><button>1Y</button
+                  ><button>5Y</button><button>All</button>
+                </div>
+              </div>
+              <div class="line" id="change"></div>
+              <div id="chart"></div>
+              <small
+                >Split-adjusted prices in USD. Price change excludes
+                dividends.</small
+              >
+            </article>
+            <article>
+              <h2>Annualized returns</h2>
+              <p>Adjusted for splits and dividends</p>
+              <div id="returns"></div>
+            </article>
+          </div>
+          <article>
+            <h2>Research snapshot</h2>
+            <div id="stats"></div>
+            <details>
+              <summary>Data coverage and methodology</summary>
+              <p id="quality"></p>
+              <p>
+                Return periods use the closest valid close on or before each
+                anniversary, within seven days. Training, simulations and risk
+                use consecutive completed US sessions after the last gap. Yahoo
+                Finance may revise adjustments.
+              </p>
+            </details>
+          </article>
+        </section>
+        <section id="forecast" hidden></section>
+        <section id="value" hidden>
+          <div class="grid inputs">
+            <article>
+              <h2>Equity cash flow</h2>
+              <p id="funding"></p>
+              <details id="bridge">
+                <summary>Inspect annual inputs</summary>
+                <div id="components"></div>
+              </details>
+              <form id="dcf">
+                <label
+                  >Annual FCFE per share ($)<input
+                    name="fcfe_per_share"
+                    required
+                    type="number"
+                    min="0.000001"
+                    max="100000000"
+                    step="any"
+                    placeholder="Enter normalized FCFE"
+                /></label>
+                <label
+                  >Growth (%)<input
+                    name="growth"
+                    required
+                    type="number"
+                    min="-50"
+                    max="50"
+                    value="5"
+                    step="any"
+                /></label>
+                <label
+                  >Forecast years<input
+                    name="years"
+                    required
+                    type="number"
+                    min="1"
+                    max="10"
+                    value="5"
+                /></label>
+                <label
+                  >Cost of equity (%)<input
+                    name="cost_of_equity"
+                    required
+                    type="number"
+                    min="1"
+                    max="50"
+                    value="10"
+                    step="any"
+                /></label>
+                <label
+                  >Terminal growth (%)<input
+                    name="terminal_growth"
+                    required
+                    type="number"
+                    min="-5"
+                    max="6"
+                    value="2"
+                    step="any"
+                /></label>
+                <label
+                  >Min discount (%)<input
+                    name="margin_low"
+                    required
+                    type="number"
+                    min="0"
+                    max="99.99"
+                    value="15"
+                    step="any"
+                /></label>
+                <label
+                  >Max discount (%)<input
+                    name="margin_high"
+                    required
+                    type="number"
+                    min="0"
+                    max="99.99"
+                    value="30"
+                    step="any"
+                /></label>
+                <button>Recalculate scenario</button>
+              </form>
+            </article>
+            <div id="scenario" aria-live="polite"></div>
+          </div>
+        </section>
+        <section id="risk" hidden>
+          <form id="risk-form" class="line">
+            <label
+              >Horizon<select id="horizon">
+                <option value="63">3 months</option>
+                <option value="252" selected>1 year</option>
+                <option value="756">3 years</option>
+                <option value="1260">5 years</option>
+              </select></label
+            >
+            <label
+              >Annual risk-free rate (%)<input
+                id="rate"
+                type="number"
+                step="any"
+                min="-5"
+                max="50"
+                value="0"
+                required
+            /></label>
+            <button>Run simulation</button>
+          </form>
+          <div id="risk-data"></div>
+        </section>
+      </section>
+      <footer>
+        <span>StockLens · Research only. Estimates can be wrong.</span
+        ><a
+          id="provider"
+          href="https://finance.yahoo.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Yahoo Finance</a
+        >
+      </footer>
+    </main>
+  </body>
+</html>
