@@ -1,52 +1,84 @@
 # StockLens
 
-Equity research with historical returns and reproducible model evaluation.
+StockLens researches US-listed equities on demand. Enter a ticker or company name to retrieve prices and financial statements from Yahoo Finance. Every model trains on the selected security's own adjusted price history. There is no ticker whitelist, local market database, API key or paid inference service.
 
-## Run locally
+## Run
 
-From the repository root with Python 3.12 installed, run the following. On Windows use `py -3.12` for the first command and `.venv\Scripts\Activate.ps1` for the second in PowerShell.
+Use Python 3.12 and an internet connection. In the project directory run these commands on macOS or Linux.
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-dev.txt
-python -m stocklens.ingest demo
-python -m pytest -q
-python -m uvicorn stocklens.api:app --port 8866
+python -m pip install -r requirements.txt
+python -m uvicorn stocklens.api:app --host 127.0.0.1 --port 8866
 ```
 
-Open [StockLens](http://127.0.0.1:8866/) and try `DEMO` or `Example Energy`. [OpenAPI docs](http://127.0.0.1:8866/docs) include interactive requests. Demo prices are deterministic simulated weekdays through 2024. They do not describe actual securities.
+On Windows PowerShell, replace the first two lines with `py -3.12 -m venv .venv` and `.venv\Scripts\Activate.ps1`.
 
-## Import your own history
+Open [StockLens](http://127.0.0.1:8866/) for a freshly requested AAPL example. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
 
-Use permitted USD daily data with one row per trading session. Supply a full snapshot each time, including at least ten years for all return periods.
+| Section | What to inspect |
+| --- | --- |
+| Overview | Last quote and completed close, price history, annualized 1–10 year adjusted returns, missing dates and drawdown |
+| [ML & backtest](MODEL.md) | Expanding folds, ridge and tree ensembles, error vs. zero return, empirical uncertainty, frozen test and hypothetical performance after costs |
+| [Valuation](docs/VALUATION.md) | Per-share equity cash flow, sensitivity grid and potential entry prices at editable discounts |
+| [Risk lab](docs/RISK.md) | Volatility, Sharpe ratio, drawdown, daily value at risk and expected shortfall, plus 10,000 simulated wealth paths |
 
-```csv
-date,close,adjusted_close
-2024-01-02,100.00,98.50
-2024-01-03,102.00,100.47
-```
+### Reading the results
 
-```bash
-python -m stocklens.ingest csv ACME "Acme Example" "Local file" data/acme.csv
-```
+- The closing price chart measures price change. Annualized returns use Yahoo adjusted closes including the provider's split and dividend adjustments. Each starting observation must fall on or within seven days before its anniversary. Compounding uses actual elapsed days divided by 365.2425. Missing tenors stay blank.
+- The model predicts a 21-session total return. Model selection, error calibration and final testing use separate time periods. A zero-return forecast can win validation. Compare the selected model with zero on the final test even when the chart shows a large forecast.
+- The trading simulation executes at the next close after a signal and charges 0.10% per change of position. Delayed execution shifts its return window by one session. It compares with buy and hold on matched dates.
+- The starting DCF scenario assumes 5% annual cash flow growth for five years, a 10% cost of equity and 2% terminal growth. Entry prices apply 15–30% discounts. These are editable examples. Only the proposed starting cash flow comes from company data. Verify its sustainability and per-share basis. Growth, discount rates and margins are assumptions. The signal backtest does not validate these prices.
+- The risk lab starts with $10,000 and samples blocks of historical returns. Its loss frequency describes the simulated paths. It cannot assign a reliable probability to future losses.
 
-Each import replaces that symbol atomically. Duplicate dates, nonpositive or nonfinite prices, future dates and empty inputs fail. Run from the same directory or set `STOCKLENS_DB` to an absolute database path for both processes. Never commit data or keys.
-
-## Architecture
+## Data flow
 
 ```mermaid
 flowchart LR
-  CSV[Daily CSV or demo] --> Ingest[Validate daily bars]
-  Ingest --> DB[(SQLite)]
-  DB --> API[FastAPI]
-  API --> Returns[Annualized returns and drawdown]
-  API --> Model[21-row ridge baseline]
-  API --> UI[Browser dashboard]
+    Browser --> API[FastAPI]
+    API --> Search[Yahoo symbol search]
+    API --> Prices[Yahoo daily history and quote]
+    API --> Reports[Yahoo annual statements]
+    Prices --> Check[US calendar and corporate action checks]
+    Check --> Gap[Consecutive completed sessions]
+    Check --> Returns[Calendar returns]
+    Gap --> ML[Walk-forward model evaluation]
+    Gap --> Risk[Risk and Monte Carlo]
+    Reports --> DCF[Equity cash flow scenarios]
+    Check --> DCF
 ```
 
-- `GET /api/search?q=energy` searches imported companies and tickers.
-- `GET /api/research/DEMO` returns the last raw closing price with its date, source, adjusted-price metrics and research model results. Returns are fractions. Each anniversary uses the preceding available close within seven days and actual elapsed days. Missing history gives null. Drawdown is relative to the peak adjusted close in the imported history.
-- Adjustment quality depends on the provider. Include splits and dividends to measure total returns. No live provider, trading calendar validation, valuation model or trading recommendations are included.
+- The adapter requests about 11 years of daily prices for USD equities on supported US exchanges. An NYSE session calendar approximates US listings, including early closes. Partial sessions are excluded. Invalid price pairs are skipped and counted. Duplicate dates and off-calendar dates fail closed. Gaps trim model and risk inputs to the newest consecutive run. No prices are forward filled.
+- A first-day listing can show a quote while awaiting its first close. Fewer than 253 consecutive closes suppress annualized risk statistics and simulation. Fewer than 504 suppress model fitting. A short post-IPO record never gets extended with another company's history.
+- Annual statements use a common fiscal date. Unreconciled, stale, nonpositive, incomplete or split-ambiguous data can disable the automatic DCF. Missing statements leave price research available. No current fundamentals enter past model features.
+- Bounded in-process caches reuse searches for up to 120 seconds, chart responses for up to 60 seconds and annual statements for up to one hour. On fresh chart retrieval, any revised adjusted price or trading date invalidates the corresponding model fit. The report includes a SHA-256 fingerprint of its daily bars. Nothing needs seeding. Legacy CSV and fixture utilities are isolated from the API.
+- Searches and symbols go to Yahoo Finance. Its unofficial endpoints can change, rate-limit or refuse requests. A price outage returns an explicit error. The application never silently substitutes sample prices. Check [Yahoo's terms](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) and data rights before use or redistribution. This build is intended for personal research. Public deployment needs a Python service and appropriate market-data rights.
 
-See [ML handoff](MODEL.md) before replacing the baseline.
+## API and development
+
+[Interactive API docs](http://127.0.0.1:8866/docs) are available while the server runs. All API rates and returns are fractions, prices are USD and timestamps use UTC. The browser converts quote times to Eastern time.
+
+| Request | Purpose |
+| --- | --- |
+| `GET /api/search?q=Microsoft` | Find US equity candidates |
+| `GET /api/quote/MSFT` | Retrieve the last regular quote and completed daily close without model fitting |
+| `GET /api/research/MSFT?horizon=252&risk_free_rate=0.04` | Compute the report. Horizon is 1–2,520 trading sessions, risk-free rate is effective annual and affects Sharpe only |
+| `POST /api/valuation/MSFT` | Recalculate under user assumptions. Optionally pass the report's `as_of` date as a query parameter to reject a changed closing date |
+
+Example scenario body with illustrative cash flow per share:
+
+```json
+{"fcfe_per_share":5,"growth":0.05,"cost_of_equity":0.10,"terminal_growth":0.02,"years":5,"margin_low":0.15,"margin_high":0.30}
+```
+
+### Verify offline
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Tests use generated inputs and mocked Yahoo responses. They cover price revisions, look-ahead checks, calendar gaps, first-day listings, valuation arithmetic, delayed trading, fees and deterministic risk calculations. Real Yahoo calls are kept out of CI.
+
+Research results are historical and assumption-dependent. Adjusted prices and financial statements can be revised. The provider does not supply point-in-time vintages here. A single-symbol study does not represent a survivorship-bias-free investment universe.

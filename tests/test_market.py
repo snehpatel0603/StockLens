@@ -1,0 +1,335 @@
+"""Offline HTTP boundaries. All upstream responses are generated in memory."""
+
+import sqlite3
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from stocklens import research, yahoo
+from stocklens.api import app
+
+NOW = datetime(2025, 1, 14, 17, tzinfo=UTC)  # midday in New York
+SCENARIO = {
+    "fcfe_per_share": 4.0,
+    "growth": 0.05,
+    "cost_of_equity": 0.10,
+    "terminal_growth": 0.02,
+}
+
+
+class FrozenClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.astimezone(tz)
+
+
+def stamp(day):
+    return int(datetime(2025, 1, day, 14, 30, tzinfo=UTC).timestamp())
+
+
+def chart(ticker="NEW"):
+    return {
+        "meta": {
+            "symbol": ticker,
+            "dataGranularity": "1d",
+            "currency": "USD",
+            "instrumentType": "EQUITY",
+            "exchangeName": "NYQ",
+            "exchangeTimezoneName": "America/New_York",
+            "longName": "New Company",
+            "regularMarketPrice": 130,
+            "regularMarketTime": stamp(14),
+        },
+        # Jan 9 was a national day of mourning. Jan 8 is a bad bar.
+        "timestamp": [stamp(d) for d in (6, 7, 8, 10, 13, 14)],
+        "indicators": {
+            "quote": [{"close": [200, 160, None, 100, 110, 130]}],
+            "adjclose": [{"adjclose": [150, 120, 90, 98, 100, 125]}],
+        },
+        "events": {"dividends": {"p": {"date": stamp(10), "amount": 2.0}}},
+    }
+
+
+def as_chart(item):
+    return httpx.Response(200, json={"chart": {"result": [item], "error": None}})
+
+
+@pytest.fixture
+def upstream(monkeypatch):
+    # A queue makes an unexpected second fetch or fallback fail immediately.
+    responses = []
+    requests = []
+
+    def handle(request):
+        assert request.url.host in {
+            "query1.finance.yahoo.com",
+            "query2.finance.yahoo.com",
+        }
+        requests.append(request)
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def reject_db(*args, **kwargs):
+        pytest.fail("Online mode must not read a local price database")
+
+    monkeypatch.setattr(sqlite3, "connect", reject_db)
+    monkeypatch.setattr(yahoo, "datetime", FrozenClock)
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 10000)
+    caches = (yahoo._market, yahoo._statements, yahoo._search, research._fit)
+    for f in caches:
+        f.cache_clear()
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        try:
+            yield TestClient(app), responses, requests
+        finally:
+            for f in caches:
+                f.cache_clear()
+
+
+def test_name_search_restricts_quotes_and_caches(upstream):
+    client, responses, requests = upstream
+    valid = {
+        "symbol": "NEW",
+        "quoteType": "EQUITY",
+        "exchange": "NYQ",
+        "longname": "New Company",
+    }
+    responses.append(
+        httpx.Response(
+            200,
+            json={
+                "quotes": [
+                    valid,
+                    valid | {"quoteType": "ETF"},
+                    valid | {"exchange": "LSE"},
+                    None,
+                ]
+            },
+        )
+    )
+    for _ in range(2):
+        assert client.get("/api/search", params={"q": "New Company"}).json() == [
+            {"symbol": "NEW", "name": "New Company", "exchange": "NYQ"}
+        ]
+    assert len(requests) == 1
+    assert requests[0].url.params["q"] == "New Company"
+
+
+def test_quote_and_report_use_same_snapshot_without_mixing_partial_bars(upstream):
+    client, responses, requests = upstream
+    responses.extend([as_chart(chart("BRK-B")), httpx.Response(503)])
+    quote = client.get("/api/quote/brk.b").json()
+    assert quote["symbol"] == "BRK-B"
+    assert quote["quote"]["price"] == 130
+    assert quote["as_of"] == "2025-01-13"
+    assert quote["last_close"] == 110
+    result = client.get("/api/research/BRK-B?horizon=63&risk_free_rate=0.03").json()
+    assert result["history"] == [
+        ["2025-01-06", 200],
+        ["2025-01-07", 160],
+        ["2025-01-10", 100],
+        ["2025-01-13", 110],
+    ]
+    quality = result["quality"]
+    assert quality["missing_sample"] == ["2025-01-08"]
+    assert quality["invalid_bars"] == 1
+    assert quality["dividends"] == 1
+    assert quality["contiguous_rows"] == 2
+    assert quality["analysis_start"] == "2025-01-10"
+    assert quality["stale_sessions"] == 0
+    assert result["drawdown"] == 0  # earlier peak excluded by gap
+    assert result["risk"]["observations"] == 1
+    assert result["risk"]["risk_free_rate"] == 0.03
+    assert result["simulation"]["horizon"] == 63
+    assert result["model"]["status"] == "insufficient_history"
+    assert result["valuation"] is None
+    assert result["fundamentals"]["status"] == "unavailable"
+    assert len(requests) == 2
+    assert requests[0].url.path.endswith("/chart/BRK-B")
+    assert requests[0].url.params["includeAdjustedClose"] == "true"
+    assert requests[0].url.params["interval"] == "1d"
+    assert requests[1].url.path.endswith("/timeseries/BRK-B")
+
+
+def test_stale_session_and_valuation_close_guard(upstream):
+    client, responses, requests = upstream
+    item = chart()
+    item["indicators"]["adjclose"][0]["adjclose"][-2] = None
+    item["meta"]["regularMarketTime"] = stamp(15)
+    responses.extend(
+        [as_chart(item), httpx.Response(200, json={"timeseries": {"result": []}})]
+    )
+    report = client.get("/api/research/NEW").json()
+    assert report["quality"]["stale_sessions"] == 1
+    assert report["quote"] is None
+    assert report["as_of"] == "2025-01-10"
+    assert (
+        client.post("/api/valuation/NEW?as_of=2025-01-13", json=SCENARIO).status_code
+        == 409
+    )
+    scenario = client.post("/api/valuation/NEW?as_of=2025-01-10", json=SCENARIO).json()
+    assert scenario["last_close"] == 100
+    assert 0 < scenario["entry_low"] < scenario["entry_high"] < scenario["fair_value"]
+    assert len(requests) == 2
+
+
+def test_first_day_listing_has_quote_but_no_completed_history(upstream):
+    client, responses, requests = upstream
+    item = chart()
+    item["timestamp"] = [stamp(14)]
+    item["indicators"] = {"quote": [{"close": [123]}]}
+    responses.append(as_chart(item))
+    result = client.get("/api/research/NEW").json()
+    assert result["status"] == "awaiting_close"
+    assert result["quote"]["price"] == 130
+    assert result["last_close"] is None
+    assert "model" not in result
+    assert client.post("/api/valuation/NEW", json=SCENARIO).status_code == 409
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (httpx.Response(404), 404),
+        (httpx.Response(429), 429),
+        (httpx.Response(503), 502),
+        (httpx.ReadTimeout("upstream timed out"), 502),
+        (httpx.Response(200, text="unreadable"), 502),
+        (
+            httpx.Response(
+                200, json={"chart": {"result": None, "error": {"code": "Not Found"}}}
+            ),
+            404,
+        ),
+    ],
+)
+def test_failure_no_fixture_fallback_and_can_retry(upstream, error, expected):
+    client, responses, requests = upstream
+    responses.extend([error, as_chart(chart())])
+    failed = client.get("/api/quote/NEW")
+    assert failed.status_code == expected
+    assert "detail" in failed.json()
+    assert client.get("/api/quote/NEW").json()["last_close"] == 110
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({"symbol": "OTHER"}, 502),
+        ({"exchangeName": "LSE"}, 422),
+        ({"currency": "EUR"}, 422),
+        ({"instrumentType": "ETF"}, 422),
+        ({"dataGranularity": "1wk"}, 502),
+    ],
+)
+def test_refuse_wrong_security_and_currency(upstream, change, expected):
+    client, responses, _ = upstream
+    item = chart()
+    item["meta"].update(change)
+    responses.append(as_chart(item))
+    assert client.get("/api/research/NEW").status_code == expected
+
+
+@pytest.mark.parametrize(
+    "issue", ["duplicate", "mismatch", "missing_adjusted", "weekend"]
+)
+def test_malformed_or_non_session_history(upstream, issue):
+    client, responses, _ = upstream
+    item = chart()
+    if issue == "duplicate":
+        item["timestamp"][1] = stamp(6)
+    if issue == "mismatch":
+        item["timestamp"].pop()
+    if issue == "missing_adjusted":
+        del item["indicators"]["adjclose"]
+    if issue == "weekend":
+        item["timestamp"][0] = stamp(5)
+    responses.append(as_chart(item))
+    assert client.get("/api/research/NEW").status_code == 502
+
+
+def test_validate_before_fetch(upstream):
+    client, _, requests = upstream
+    for path in (
+        "/api/search?q=%20",
+        "/api/search",
+        "/api/quote/INVALID!",
+        "/api/research/NEW?horizon=0",
+        "/api/research/NEW?horizon=2521",
+        "/api/research/NEW?risk_free_rate=1",
+    ):
+        assert client.get(path).status_code == 422
+    assert not requests
+
+
+def test_adjusted_revision_invalidates_fit_but_not_annual_statements(
+    upstream, monkeypatch
+):
+    from exchange_calendars.exchange_calendar_xnys import XNYSExchangeCalendar
+
+    client, responses, requests = upstream
+    item = chart()
+    cal = XNYSExchangeCalendar(start="2024-01-02", end="2025-01-13")
+    item["timestamp"] = [int(t.timestamp()) for t in cal.schedule.open]
+    # Price is flat, but total return includes distributions.
+    count = len(item["timestamp"])
+    item["indicators"]["quote"][0]["close"] = [110] * count
+    adjusted = [100 + 10 * i / (count - 1) for i in range(count)]
+    item["indicators"]["adjclose"][0]["adjclose"] = adjusted
+    values = {
+        "annualOrdinarySharesNumber": 20,
+        "annualFreeCashFlow": 100,
+        "annualNetIssuancePaymentsOfDebt": -20,
+    }
+    rows = [
+        {
+            "meta": {"symbol": ["NEW"]},
+            key: [
+                {
+                    "asOfDate": "2024-09-30",
+                    "periodType": "12M",
+                    "currencyCode": "USD",
+                    "reportedValue": {"raw": value},
+                }
+            ],
+        }
+        for key, value in values.items()
+    ]
+    responses.extend(
+        [as_chart(item), httpx.Response(200, json={"timeseries": {"result": rows}})]
+    )
+    fitted = []
+
+    def fit(prices, *, days):
+        fitted.append(prices)
+        return {"status": "stub"}
+
+    monkeypatch.setattr(research.model, "evaluate", fit)
+    report = client.get("/api/research/NEW").json()
+    assert report["annualized"]["1"] > 0
+    assert report["annualized"]["2"] is None
+    assert report["simulation"]["status"] == "ok"
+    assert report["risk"]["observations"] == count - 1
+    assert report["valuation"]["last_close"] == 110
+    assert report["valuation"]["assumptions"]["fcfe_per_share"] == 4
+    assert (
+        client.get("/api/research/NEW?horizon=63").json()["snapshot_id"]
+        == report["snapshot_id"]
+    )
+    assert fitted == [tuple(adjusted)]
+    # Cross a chart cache boundary but stay within the hour's fundamentals TTL.
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 10061)
+    adjusted[40] -= 0.1
+    responses.append(as_chart(item))
+    revised = client.get("/api/research/NEW").json()
+    assert revised["snapshot_id"] != report["snapshot_id"]
+    assert revised["as_of"] == report["as_of"]
+    assert len(fitted) == 2 and fitted[-1] == tuple(adjusted)
+    assert len(requests) == 3
