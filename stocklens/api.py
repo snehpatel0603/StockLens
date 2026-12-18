@@ -48,7 +48,7 @@ def search(q: str = Query(min_length=1, max_length=80)):
 
 @app.get("/api/quote/{symbol}")
 def quote(symbol: str):
-    """Yahoo regular-market observation, possibly delayed, plus last completed close."""
+    """Latest available close and optional delayed regular-market observation."""
     return research.quote(yahoo.market(symbol))
 
 

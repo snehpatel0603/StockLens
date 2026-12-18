@@ -1,4 +1,4 @@
-"""Compute one auditable report from one Yahoo snapshot. No database or fallback."""
+"""Compute one auditable report from a single provider snapshot."""
 
 import hashlib
 import json
@@ -37,6 +37,7 @@ def quote(market):
         "symbol": market.symbol,
         "name": market.name,
         "source": market.source,
+        "return_basis": market.return_basis,
         "currency": "USD",
         "exchange": market.exchange,
         "fetched_at": market.fetched_at,
@@ -75,7 +76,7 @@ def report(market: yahoo.Market, horizon: int = 252, risk_free_rate: float = 0.0
         scenario = valuation.calculate(assumptions, summary["last_close"])
 
     history = [(day, close) for day, close, _ in market.rows]
-    if market.source != "Yahoo Finance":
+    if market.source != "Yahoo Finance" and market.return_basis == "total":
         # Backup raw prices span splits. Rebase total returns to the last close instead.
         history = [
             (day, adj / adjusted[-1] * summary["last_close"])
