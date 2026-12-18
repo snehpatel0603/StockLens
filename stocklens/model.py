@@ -1,18 +1,34 @@
-"""Fixed holdout baseline for research. All returns are decimal fractions."""
+"""Chronological, single-security forecast experiment. See MODEL.md for the protocol."""
+
+from itertools import pairwise
+from math import ceil
 
 import numpy as np
+from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor
 
+MODEL_VERSION = "walk-forward-v1"
 HORIZON = 21
 LOOKBACK = 63
+MIN_ROWS = 504
+FOLD_WINDOWS = 6
+INTERVAL_LEVEL = 0.8
+BENCHMARK = "Zero return"
 
 
 def features(prices):
-    daily = np.diff(prices) / prices[:-1]
-    return [*(prices[-1] / prices[-1 - n] - 1 for n in (5, 21, 63)), daily[-21:].std()]
+    """Only the last 64 prices through the forecast origin are visible here."""
+    p = np.asarray(prices, dtype=float)[-LOOKBACK - 1 :]
+    daily = p[1:] / p[:-1] - 1
+    return [
+        *(p[-1] / p[-1 - n] - 1 for n in (1, 5, 21, 63)),
+        daily[-21:].std(),
+        daily.std(),
+        p[-1] / p.max() - 1,
+    ]
 
 
 class Ridge:
-    name = "ridge-v1"
+    name = "ridge-v2"
 
     def fit(self, x, y):
         self.mean = x.mean(axis=0)
@@ -28,28 +44,186 @@ class Ridge:
         return self.bias + ((x - self.mean) / self.scale) @ self.weights
 
 
-def evaluate(prices, model_factory=Ridge):
+def _trees():
+    return ExtraTreesRegressor(
+        n_estimators=40,
+        max_depth=4,
+        min_samples_leaf=21,
+        max_features=0.7,
+        random_state=17,
+        n_jobs=1,
+    )
+
+
+def _boosting():
+    return GradientBoostingRegressor(
+        n_estimators=32,
+        max_depth=2,
+        min_samples_leaf=21,
+        max_features="sqrt",
+        learning_rate=0.04,
+        random_state=17,
+    )
+
+
+def _predict(factory, x, y, origins):
+    """Fit once before a block. Indices count from the first usable feature row."""
+    if factory is None:
+        return np.zeros(len(origins))
+    # The final training label ends one row BEFORE the first forecast.
+    stop = int(origins[0]) - HORIZON
+    fitted = factory().fit(x[:stop], y[:stop])
+    prediction = np.asarray(fitted.predict(x[origins]), dtype=float)
+    if prediction.shape != origins.shape or not np.all(np.isfinite(prediction)):
+        raise ValueError("Expected one finite return per forecast origin")
+    # A long position in a stock cannot lose more than its original value.
+    return np.maximum(-1.0, prediction)
+
+
+def _splits(n):
+    # First origin leaves 126 mature training outcomes after the purge.
+    origins = np.arange(126 + HORIZON, n - LOOKBACK - HORIZON, HORIZON)
+    test = origins[origins + LOOKBACK >= int(0.8 * n)]
+    prior = origins[origins + HORIZON < test[0]]
+    # Only show an interval if 10+ calibration and 8+ selection windows fit.
+    if len(prior) < 19:
+        return prior, np.array([], dtype=int), test
+    calibration = prior[-max(10, len(prior) // 4) :]
+    return prior[prior + HORIZON < calibration[0]], calibration, test
+
+
+def _mae(errors):
+    return float(np.mean(np.abs(errors)))
+
+
+def evaluate(prices, model_factory=None, *, days=None):
+    """Run a model race, then audit the locked choice on a separate final block."""
     p = np.asarray(prices, dtype=float)
-    if len(p) < 504:
-        return {"status": "insufficient_history", "required_rows": 504}
-    origins = np.arange(LOOKBACK, len(p) - HORIZON)
-    x = np.array([features(p[i - LOOKBACK : i + 1]) for i in origins])
-    y = p[origins + HORIZON] / p[origins] - 1
-    split = int(0.8 * len(origins))
-    # Every training outcome must be observable strictly before the first test origin.
-    train = origins + HORIZON < origins[split]
-    test = slice(split, None, HORIZON)
-    model = model_factory().fit(x[train], y[train])
-    error = model.predict(x[test]) - y[test]
-    current = model_factory().fit(x, y)
+    if p.ndim != 1 or not np.all(np.isfinite(p) & (p > 0)):
+        raise ValueError("Expected a vector of positive, finite adjusted prices")
+    if days is not None and (
+        len(days) != len(p) or any(a >= b for a, b in pairwise(days))
+    ):
+        raise ValueError("Expected one strictly increasing date per price")
+    if len(p) < MIN_ROWS:
+        return {"status": "insufficient_history", "required_rows": MIN_ROWS}
+
+    def stamp(index):
+        return str(days[index + LOOKBACK]) if days is not None else None
+
+    x = np.array(
+        [
+            features(row)
+            for row in np.lib.stride_tricks.sliding_window_view(p, LOOKBACK + 1)
+        ]
+    )
+    y = p[LOOKBACK + HORIZON :] / p[LOOKBACK:-HORIZON] - 1
+    selection, calibration, test = _splits(len(p))
+    blocks = [
+        selection[i : i + FOLD_WINDOWS] for i in range(0, len(selection), FOLD_WINDOWS)
+    ]
+    methods = {
+        BENCHMARK: None,
+        "Ridge": Ridge,
+        "Extra trees": _trees,
+        "Gradient boosting": _boosting,
+    }
+    if model_factory is not None:
+        methods = {BENCHMARK: None, model_factory().name: model_factory}
+
+    folds = [
+        {
+            "training_end": stamp(block[0] - 1),
+            "start": stamp(block[0]),
+            "end": stamp(block[-1] + HORIZON),
+            "windows": len(block),
+            "mae": {},
+        }
+        for block in blocks
+    ]
+    scores = {}
+    for name, factory in methods.items():
+        errors = []
+        for fold, block in zip(folds, blocks, strict=True):
+            residuals = _predict(factory, x, y, block) - y[block]
+            fold["mae"][name] = _mae(residuals)
+            errors.append(residuals)
+        scores[name] = _mae(np.concatenate(errors))
+    # The benchmark wins ties. Never choose a model based on test outcomes.
+    choice = min(scores, key=scores.get)
+    winner = methods[choice]
+
+    radius = None
+    if len(calibration):
+        residuals = np.abs(_predict(winner, x, y, calibration) - y[calibration])
+        rank = ceil((len(calibration) + 1) * INTERVAL_LEVEL)
+        radius = float(np.sort(residuals)[rank - 1])
+
+    predictions = {
+        name: _predict(factory, x, y, test) for name, factory in methods.items()
+    }
+    actual = y[test]
+    errors = {name: predicted - actual for name, predicted in predictions.items()}
+    # Classify each origin by information known that day, never by realized returns.
+    regimes = []
+    for name, mask in (
+        ("Trailing 63 up", x[test, 3] > 0),
+        ("Trailing 63 flat/down", x[test, 3] <= 0),
+    ):
+        if mask.any():
+            regimes.append(
+                {
+                    "name": name,
+                    "windows": int(mask.sum()),
+                    "mae": _mae(errors[choice][mask]),
+                    "zero_return_mae": _mae(actual[mask]),
+                }
+            )
+
+    estimate = float(_predict(winner, x, y, np.array([len(x) - 1]))[0])
+    interval = None
+    if radius is not None:
+        interval = {
+            "level": INTERVAL_LEVEL,
+            "low": max(-1.0, estimate - radius),
+            "high": estimate + radius,
+            "coverage": float(np.mean(np.abs(errors[choice]) <= radius)),
+            "calibration_windows": len(calibration),
+        }
     return {
         "status": "experimental",
-        "model": model.name,
+        "version": MODEL_VERSION,
+        "model": choice,
         "horizon_rows": HORIZON,
-        "test_windows": len(error),
-        "mae": float(np.mean(abs(error))),
-        "zero_return_mae": float(np.mean(abs(y[test]))),
-        "estimated_return": float(
-            current.predict(np.array([features(p[-LOOKBACK - 1 :])]))[0]
-        ),
+        "test_windows": len(test),
+        "mae": _mae(errors[choice]),
+        "zero_return_mae": _mae(actual),
+        "validation_windows": len(selection),
+        "walk_forward_folds": len(blocks),
+        "folds": folds,
+        "frozen_test": True,
+        "test_training_end": stamp(test[0] - 1),
+        "test_start": stamp(test[0]),
+        "test_end": stamp(test[-1] + HORIZON),
+        "estimated_return": estimate,
+        "interval": interval,
+        "regimes": regimes,
+        "candidates": [
+            {
+                "name": name,
+                "validation_mae": scores[name],
+                "mae": _mae(error),
+                "rmse": float(np.sqrt(np.mean(error**2))),
+            }
+            for name, error in errors.items()
+        ],
+        "backtest": [
+            {
+                "origin": stamp(i),
+                "end": stamp(i + HORIZON),
+                "predicted": float(predictions[choice][j]),
+                "actual": float(actual[j]),
+            }
+            for j, i in enumerate(test)
+        ],
     }

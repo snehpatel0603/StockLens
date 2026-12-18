@@ -58,4 +58,8 @@ def test_holdout_is_purged():
 
     report = model.evaluate(np.ones(600), Spy)
     assert report["mae"] == report["zero_return_mae"] == 0
-    assert sizes[0] + model.HORIZON == int(0.8 * sizes[1])
+    # Each fit sees only labels strictly before the first scored origin.
+    selection, calibration, test = model._splits(600)
+    assert not len(calibration)
+    boundaries = [*selection[:: model.FOLD_WINDOWS], test[0]]
+    assert sizes == [origin - model.HORIZON for origin in boundaries]
