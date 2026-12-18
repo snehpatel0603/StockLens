@@ -573,3 +573,38 @@ Y|NEWX|New Inc. Class A Warrants|Q|Q|N|100|N|N
     assert calls == ["www.sec.gov", "www.nasdaqtrader.com"]
     assert "SEC returned HTTP 403" in caplog.text
     assert "private response text" not in caplog.text
+
+
+def test_demo_only_for_provider_supported_equities(upstream, monkeypatch):
+    from stocklens import backup
+
+    for ticker in ("AAPL", "AMZN", "TSLA"):
+        assert list(backup.providers(ticker)) == [("EODHD", "demo")]
+    assert not list(backup.providers("MSFT"))
+    monkeypatch.setenv("EODHD_API_TOKEN", "private-test")
+    assert list(backup.providers("AMZN")) == [("EODHD", "private-test")]
+
+
+def test_host_denial_cools_down_only_the_rejected_feed(upstream, monkeypatch):
+    calls = []
+    clock = [100]
+    monkeypatch.setattr(public_data, "monotonic", lambda: clock[0])
+
+    def handle(request):
+        calls.append(request.url.host)
+        if request.url.host == "query1.finance.yahoo.com":
+            return httpx.Response(429, headers={"Retry-After": "60"})
+        return httpx.Response(403)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        for ticker in ("XYZ", "ABC"):
+            response = upstream[0].get("/api/research/" + ticker)
+            assert response.status_code == 429
+            assert "no backup returned usable prices" in response.json()["detail"]
+            assert response.headers["retry-after"] == "60"
+        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com"]
+        assert "SEC" not in public_data._until
+        clock[0] += 901
+        assert public_data.market("XYZ", NOW) is None
+        assert calls.count("api.nasdaq.com") == 2

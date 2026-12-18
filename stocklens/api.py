@@ -22,7 +22,18 @@ async def provider_error(request, exc):
         if isinstance(exc, yahoo.Throttled)
         else {}
     )
-    return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=headers)
+    detail = str(exc)
+    if isinstance(exc, yahoo.Throttled):
+        if request.url.path == "/api/search":
+            detail = (
+                "Company lookup is unavailable. Try entering the US ticker directly."
+            )
+        else:
+            detail = (
+                "Yahoo Finance is rate limiting requests and no backup returned usable prices "
+                f"for this ticker. Try again in {exc.retry_after} seconds."
+            )
+    return JSONResponse({"detail": detail}, status_code=exc.status, headers=headers)
 
 
 @app.exception_handler(RequestValidationError)
