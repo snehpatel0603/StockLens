@@ -1,17 +1,47 @@
 """Online-only research API. No CSV/demo or SQLite lookup on any request path."""
 
+import logging
+import os
+import secrets
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+from threading import Thread
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import research, valuation, yahoo
+from . import alpaca, public_data, research, valuation, yahoo
 
 ROOT = Path(__file__).parent
-app = FastAPI(title="StockLens", version="2.0")
+
+
+def check_feed():
+    logger = logging.getLogger("uvicorn.error")
+    if len(os.getenv("STOCKLENS_PASSWORD", "").strip()) < 20:
+        logger.warning("Personal feed disabled. Configure a longer STOCKLENS_PASSWORD.")
+        return
+    try:
+        snapshot = alpaca.market("MSFT")
+        logger.info("Personal feed verified (%s)", snapshot.source)
+    except yahoo.ProviderError as exc:
+        logger.warning("Personal feed check failed. %s", str(exc))
+    except Exception:  # noqa: BLE001 - keep startup diagnostics free of upstream details
+        logger.warning("Personal feed check failed unexpectedly.")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if os.getenv("APCA_API_KEY_ID") or os.getenv("STOCKLENS_PASSWORD"):
+        Thread(target=check_feed, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="StockLens", version="2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -44,39 +74,87 @@ async def invalid_input(request, exc):
     )
 
 
-@app.get("/")
+_basic = HTTPBasic(realm="StockLens personal")
+
+
+def owner(credentials: Annotated[HTTPBasicCredentials, Depends(_basic)]):
+    password = os.getenv("STOCKLENS_PASSWORD", "")
+    if len(password.strip()) < 20:
+        raise HTTPException(
+            503, "Personal access needs a password of at least 20 characters."
+        )
+    if credentials.username != "owner" or not secrets.compare_digest(
+        credentials.password.encode(), password.encode()
+    ):
+        raise HTTPException(
+            401,
+            "Unauthorized",
+            headers={"WWW-Authenticate": 'Basic realm="StockLens personal"'},
+        )
+
+
+personal = FastAPI(openapi_url=None, dependencies=[Depends(owner)])
+personal.add_exception_handler(yahoo.ProviderError, provider_error)
+personal.add_exception_handler(RequestValidationError, invalid_input)
+
+
+@personal.middleware("http")
+async def prevent_storage(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+def market(request: Request, symbol: str):
+    return alpaca.market(symbol) if request.app is personal else yahoo.market(symbol)
+
+
+routes = APIRouter()
+
+
+@routes.get("/")
 def home():
     return FileResponse(ROOT / "index.html")
 
 
-@app.get("/api/search")
-def search(q: str = Query(min_length=1, max_length=80)):
+@routes.get("/api/search")
+def search(request: Request, q: str = Query(min_length=1, max_length=80)):
     """Find USD equity candidates by ticker or company. Confirm the ticker before valuation."""
     if not q.strip():
         raise HTTPException(422, "Enter a ticker or company.")
+    if request.app is personal:
+        return public_data.search(q.strip())
     return yahoo.search(q)
 
 
-@app.get("/api/quote/{symbol}")
-def quote(symbol: str):
+@routes.get("/api/quote/{symbol}")
+def quote(request: Request, symbol: str):
     """Latest available close and optional delayed regular-market observation."""
-    return research.quote(yahoo.market(symbol))
+    return research.quote(market(request, symbol))
 
 
-@app.get("/api/research/{symbol}")
+@routes.get("/api/research/{symbol}")
 def analyze(
+    request: Request,
     symbol: str,
     horizon: int = Query(252, ge=1, le=2520),
     risk_free_rate: float = Query(0, ge=-0.05, le=0.50),
 ):
     """On-demand per-ticker analysis. Risk-free rate is effective annual, in decimals."""
-    return research.report(yahoo.market(symbol), horizon, risk_free_rate)
+    return research.report(market(request, symbol), horizon, risk_free_rate)
 
 
-@app.post("/api/valuation/{symbol}")
-def value(symbol: str, assumptions: valuation.Assumptions, as_of: date | None = None):
+@routes.post("/api/valuation/{symbol}")
+def value(
+    request: Request,
+    symbol: str,
+    assumptions: valuation.Assumptions,
+    as_of: date | None = None,
+):
     """Recalculate one scenario using the closing share price, independent of ML."""
-    snapshot = research.quote(yahoo.market(symbol))
+    snapshot = research.quote(market(request, symbol))
     if not snapshot["as_of"] or (as_of and as_of != snapshot["as_of"]):
         raise HTTPException(409, "No matching close. Refresh the research data first.")
     return {
@@ -86,3 +164,8 @@ def value(symbol: str, assumptions: valuation.Assumptions, as_of: date | None = 
         "as_of": snapshot["as_of"],
         **valuation.calculate(assumptions, snapshot["last_close"]),
     }
+
+
+app.include_router(routes)
+personal.include_router(routes)
+app.mount("/personal", personal)

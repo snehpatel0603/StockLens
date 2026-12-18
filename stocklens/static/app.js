@@ -28,8 +28,19 @@ function status(text) {
   $("status").hidden = !text;
   $("status").textContent = text;
 }
+const personal = location.pathname === "/personal/";
+if (personal) {
+  document.querySelector(".brand").href = "/personal/";
+  document.querySelector(".api").textContent = "Public view";
+  document.querySelector(".api").href = "/";
+  $("provider").textContent = "Alpaca · Personal";
+  $("provider").href = "https://alpaca.markets/data";
+}
 async function api(path, opts = {}) {
-  const response = await fetch("/api/" + path, opts);
+  const response = await fetch(
+    (personal ? "/personal/api/" : "/api/") + path,
+    opts,
+  );
   if (!response.headers.get("content-type")?.includes("application/json"))
     throw Error("Service unavailable. Retry later.");
   const data = await response.json();
@@ -138,6 +149,8 @@ async function load(symbol, tryName = false) {
     const rebased = backup && !pricesOnly;
     $("provider").textContent = data.source;
     $("provider").href = {
+      "Alpaca SIP": "https://alpaca.markets/data",
+      "Alpaca IEX": "https://alpaca.markets/data",
       Tiingo: "https://www.tiingo.com/",
       EODHD: "https://eodhd.com/",
       Nasdaq:
@@ -166,9 +179,13 @@ async function load(symbol, tryName = false) {
           data.retry_after +
           " seconds. "
         : "") +
-      (backup
-        ? data.source + " · Backup end-of-day data. "
-        : "Yahoo Finance · Quotes may be delayed. ") +
+      (personal
+        ? data.source === "Alpaca IEX"
+          ? "Personal · Alpaca IEX only. This close can differ from the consolidated market. "
+          : "Personal · Alpaca SIP consolidated daily bars. "
+        : backup
+          ? data.source + " · Backup end-of-day data. "
+          : "Yahoo Finance · Quotes may be delayed. ") +
       (data.as_of
         ? "Analysis uses the " +
           data.as_of +

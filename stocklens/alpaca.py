@@ -1,0 +1,151 @@
+"""Personal, read-only daily data. No account, order or trading requests."""
+
+import os
+from datetime import UTC, date, datetime, time, timedelta
+from functools import lru_cache
+from threading import Lock
+from time import monotonic
+
+import httpx
+
+from . import public_data, sessions, yahoo
+
+URL = "https://data.alpaca.markets/v2/stocks/bars"
+_gate = Lock()
+_retry_at = 0
+
+
+class FeedDenied(Exception):
+    pass
+
+
+def _bars(code, start, end, feed, adjustment):
+    global _retry_at
+    params = {
+        "symbols": code,
+        "timeframe": "1Day",
+        "start": datetime.combine(start, time.min, yahoo.NY).isoformat(),
+        "end": min(
+            datetime.combine(end, time(16), yahoo.NY),
+            datetime.now(UTC) - timedelta(minutes=20),
+        ).isoformat(),
+        "feed": feed,
+        "adjustment": adjustment,
+        "sort": "asc",
+        "limit": 10000,
+    }
+    headers = {
+        "APCA-API-KEY-ID": os.environ["APCA_API_KEY_ID"].strip(),
+        "APCA-API-SECRET-KEY": os.environ["APCA_API_SECRET_KEY"].strip(),
+    }
+    rows = []
+    # Eleven years of daily bars fit in one page, allow smaller upstream pages.
+    for _ in range(10):
+        r = yahoo.HTTP.get(URL, params=params, headers=headers, follow_redirects=False)
+        if r.status_code == 403:
+            raise FeedDenied
+        if r.status_code == 401:
+            raise yahoo.ProviderError(
+                "Alpaca rejected the credentials. Check both paper keys in Render."
+            )
+        if r.status_code == 429:
+            _retry_at = monotonic() + yahoo._retry_seconds(r.headers.get("Retry-After"))
+            raise yahoo.ProviderError(
+                "Alpaca is rate limiting data requests. Try later.", 429
+            )
+        r.raise_for_status()
+        page = r.json()
+        bars = page["bars"] or {}
+        if not isinstance(bars, dict) or set(bars) - {code}:
+            raise ValueError("Unexpected security")
+        for bar in bars.get(code, []):
+            ts = datetime.fromisoformat(bar["t"])
+            if ts.tzinfo is None:
+                raise ValueError("Missing timezone")
+            day = ts.astimezone(yahoo.NY).date()
+            if day > end:
+                continue
+            if (
+                day < start
+                or not yahoo._positive(bar["c"])
+                or (rows and rows[-1][0] >= day)
+            ):
+                raise ValueError("Invalid price history")
+            rows.append((day, float(bar["c"])))
+        token = page.get("next_page_token")
+        if not token:
+            return rows
+        if not isinstance(token, str) or token == params.get("page_token"):
+            raise ValueError("Invalid pagination")
+        params["page_token"] = token
+    raise ValueError("Incomplete daily history")
+
+
+def market(symbol):
+    symbol = yahoo.normalize(symbol)
+    if not all(
+        os.getenv(key, "").strip() for key in ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")
+    ):
+        raise yahoo.ProviderError("Set both Alpaca paper API keys in Render.", 503)
+    with _gate:
+        return _snapshot(symbol, int(monotonic() // 300))
+
+
+@lru_cache(maxsize=32)
+def _snapshot(symbol, bucket):
+    if monotonic() < _retry_at:
+        raise yahoo.ProviderError("Alpaca is rate limiting requests. Try later.", 429)
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(minutes=20)
+    end = sessions.latest_close(cutoff)
+    start = max(date(2016, 1, 1), end - timedelta(days=4018))
+    code = symbol.replace("-", ".")
+    try:
+        for feed in ("sip", "iex"):
+            try:
+                adjusted = _bars(code, start, end, feed, "all")
+                if not adjusted:
+                    raise yahoo.ProviderError(
+                        "No completed Alpaca sessions for this ticker.", 404
+                    )
+                latest = adjusted[-1][0]
+                if sessions.audit([latest], now)["unexpected_count"]:
+                    raise ValueError("Unexpected session")
+                raw = _bars(code, latest, latest, feed, "raw")
+                break
+            except FeedDenied:
+                if feed == "iex":
+                    raise yahoo.ProviderError(
+                        "Alpaca denied access. Check the paper keys and data plan."
+                    ) from None
+        if len(raw) != 1 or raw[0][0] != latest:
+            raise ValueError("Missing matching close")
+        audit = sessions.audit([day for day, _ in adjusted], now)
+        if audit["unexpected_count"] or audit["stale_sessions"] > 3:
+            raise ValueError("Stale or off-calendar history")
+    except (
+        httpx.HTTPError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OverflowError,
+        AttributeError,
+    ) as exc:
+        raise yahoo.ProviderError(
+            "Alpaca daily data is unavailable or incomplete. Try later."
+        ) from exc
+    # Keep raw dollars at the last observation, rebase all earlier total returns.
+    rows = tuple((day, adj / adjusted[-1][1] * raw[0][1], adj) for day, adj in adjusted)
+    name, exchange, _ = public_data.listings().get(symbol, (symbol, "US", None))
+    return yahoo.Market(
+        symbol,
+        name,
+        exchange,
+        now,
+        None,
+        rows,
+        (),
+        0,
+        0,
+        source="Alpaca " + feed.upper(),
+    )
