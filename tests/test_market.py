@@ -319,8 +319,8 @@ def test_adjusted_revision_invalidates_fit_but_not_annual_statements(
     )
     fitted = []
 
-    def fit(prices, *, days):
-        fitted.append(prices)
+    def fit(prices, *, days, horizon):
+        fitted.append((horizon, prices))
         return {"status": "stub"}
 
     monkeypatch.setattr(research.model, "evaluate", fit)
@@ -335,7 +335,7 @@ def test_adjusted_revision_invalidates_fit_but_not_annual_statements(
         client.get("/api/research/NEW?horizon=63").json()["snapshot_id"]
         == report["snapshot_id"]
     )
-    assert fitted == [tuple(adjusted)]
+    assert fitted == [(21, tuple(adjusted)), (5, tuple(adjusted))]
     # Cross a chart cache boundary but stay within the hour's fundamentals TTL.
     monkeypatch.setattr(yahoo, "monotonic", lambda: 10301)
     adjusted[40] -= 0.1
@@ -343,7 +343,7 @@ def test_adjusted_revision_invalidates_fit_but_not_annual_statements(
     revised = client.get("/api/research/NEW").json()
     assert revised["snapshot_id"] != report["snapshot_id"]
     assert revised["as_of"] == report["as_of"]
-    assert len(fitted) == 2 and fitted[-1] == tuple(adjusted)
+    assert len(fitted) == 4 and fitted[-1] == (5, tuple(adjusted))
     assert len(requests) == 3
 
 

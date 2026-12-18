@@ -2,6 +2,8 @@
 
 `stocklens.model.evaluate(prices, days=days)` measures forecasting error for **one symbol at a time**. It predicts the next 21 observed rows' simple adjusted return, `adjusted[t+21] / adjusted[t] - 1`. A result of 0.03 means 3%. These forecasts are experimental. Price targets, fair-value assumptions and investor preferences never enter the training set.
 
+The API also returns a separate `weekly` experiment using `horizon=5`. Replace 21 by 5 for outcome length, purge, origin spacing and trade holding period, with first origin at row 194. The historical features are unchanged. Only ridge and zero compete on this denser grid to limit compute. A zero estimate means no supported directional forecast. Coverage and mean width must be compared at the same horizon.
+
 ## Reading a report
 
 - `model` identifies the candidate with the lowest validation mean absolute error (MAE). **Zero return** is a real option. Selecting it means the learned candidates failed to improve validation MAE.
@@ -12,7 +14,7 @@
 
 ## What gets fitted
 
-The current protocol is `walk-forward-v2`. It needs at least 504 positive, finite, ascending-in-time daily observations. A 64-price trailing window supplies 1-, 5-, 21- and 63-row momentum, population standard deviations of daily returns over 21 and 63 rows, and drawdown from the highest price in that window. Each feature uses only prices known through the origin's close.
+The current protocol is `walk-forward-v3`. It needs at least 504 positive, finite, ascending-in-time daily observations. A 64-price trailing window supplies 1-, 5-, 21- and 63-row momentum, population standard deviations of daily returns over 21 and 63 rows, and drawdown from the highest price in that window. Each feature uses only prices known through the origin's close.
 
 | Candidate | Fixed configuration |
 | --- | --- |
@@ -29,7 +31,7 @@ Both ensembles use seed 17. Predictions have a floor of −100%. No hyperparamet
 2. **Reserve the final block.** Test origins start at the first grid point on or after `floor(0.8 × row count)`. All earlier scoring windows whose labels reach that origin are excluded from selection and calibration.
 3. **Set aside calibration data if available.** When at least 19 pre-test scoring windows remain, reserve the last quarter rounded down, with a minimum of ten. Remove the selection window ending at the first calibration origin. Otherwise keep all eligible pre-test windows for selection and return a null interval.
 4. **Walk forward.** Group selection origins into folds of up to six consecutive windows. Refit each candidate before each fold on all feature rows whose 21-row label ends **strictly before** the first forecast in that fold. This purges 21 potential training rows and leaves 126 mature labels for the first fit. Fit once per fold and update trailing features at each forecast origin. Choose the lowest pooled validation MAE, weighting each scored window equally. Zero wins a tie. `folds` contains dates, sample sizes and scores.
-5. **Calibrate independently.** Fit the selected candidate before the calibration block using the same purge. Take absolute errors from these held-out windows, sort ascending and use the one-based rank `ceil(0.8 × (count + 1))` as the error radius. Keep the radius fixed through testing and the latest forecast.
+5. **Calibrate independently.** Fit the selected candidate before the calibration block using the same purge. Take absolute errors from these held-out windows, sort ascending and use the one-based rank `ceil(0.8 × (count + 1))` as the error radius. This is the fixed baseline. Before calibration, if at least 30 selection windows exist, also compare volatility scaling on selection errors only. The scale is the mean of the trailing 21- and 63-session daily volatilities with a 0.001 floor. For each selection error starting at index 13, exclude the adjacent prior origin and estimate the 80% radius from earlier absolute errors divided by their own scales, multiplying by the current scale. Choose scaling only for lower mean interval score (twice the radius plus ten times any absolute error in excess of the radius). Calibrate the chosen rule on the separate calibration block. Freeze its multiplier and update only the trailing scale at each origin. Width metrics describe the symmetric bands before the −100% display floor.
 6. **Audit the frozen choice.** Refit all candidates once on strictly mature pre-test observations, including available calibration history. Keep weights fixed through the final block. Score the preselected candidate and alternatives on identical origins. Only after scoring, refit the selected model separately for the latest estimate. This final refit never revises backtest predictions.
 
 When supplied, dates must increase strictly and match the price count. Without dates, the report uses null date fields. For isolated experiments, `evaluate(prices, model_factory=Factory)` compares a custom estimator against zero. Provide a unique `name`, `fit(X, y)` returning the fitted object, and `predict(X)` returning one finite return per row. Keep preprocessing inside fit and predictions independent of neighboring test rows.
