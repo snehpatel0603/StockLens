@@ -206,7 +206,7 @@ async function load(symbol, tryName = false) {
       $("warning").hidden = false;
     }
     overview(data);
-    forecast(data.model);
+    forecast(data.model, data.weekly);
     valuation(data);
     $("risk-form").reset();
     risk(data);
@@ -262,7 +262,58 @@ function changeRange(range) {
 for (const button of $("ranges").children)
   button.onclick = () => changeRange(button.textContent);
 
+function entryScreen(data) {
+  const e = data.entry,
+    h = e.history,
+    price = data.last_close;
+  const label =
+    e.verdict === "Buy candidate"
+      ? "positive"
+      : e.verdict === "No buy"
+        ? "negative"
+        : "";
+  const summary = `<div><small>Buy assessment · ${data.as_of} close</small><strong class="${label}">${e.verdict}</strong>${e.reason}</div>`;
+  if (!h) {
+    $("entry").innerHTML = summary;
+    return;
+  }
+  const active = e.verdict === "Buy candidate";
+  const gap =
+    e.high == null
+      ? null
+      : price > e.high
+        ? e.high / price - 1
+        : price < e.low
+          ? e.low / price - 1
+          : 0;
+  const range =
+    e.high == null ? "No valid zone" : usd(e.low) + " – " + usd(e.high);
+  const distance =
+    gap == null
+      ? "The zone is below the long-term trend."
+      : gap === 0
+        ? "Close is inside the zone."
+        : sign(gap) + pct(gap) + " from the close to the nearest edge.";
+  const record = h.trades
+    ? `${h.positive} of ${h.trades} past entries gained after costs. Median return ${pct(h.median)}.`
+    : "No completed entries.";
+  $("entry").innerHTML = `<div class="entry-grid">${summary}
+  <div><small>${active ? "Preferred buying range" : "Conditional buying range"}</small><strong>${range}</strong>${distance}</div>
+  <div><small>21-session historical check</small><strong>${h.trades ? pct(h.positive / h.trades) : "—"} positive</strong>${record}</div></div>
+  <details><summary>How to read this setup</summary>
+  <p>The 50-day average (${usd(e.ma50)}) and the close must both exceed the 200-day average (${usd(e.ma200)}). The zone follows the 20-day average, scaled up and down by a factor of 1 plus half the daily volatility over 20 sessions. Only prices above the 200-day average qualify.</p>
+  <p>This technical screen uses the last completed close and adjusted history scaled to that price. It is independent of the ML forecast and intrinsic value. Check the current quote before using a closing signal. A conditional range stays inactive until the trend and price tests pass.</p>
+  <p>The historical check enters at the next close, holds for 21 sessions without overlapping positions and charges 0.1% each way. This is a descriptive replay, not a probability of profit. Small samples are especially uncertain.</p></details>`;
+}
+
+function outlook(m) {
+  const b = m.interval;
+  if (!b) return "";
+  return `<p>${b.method} band · Target coverage 80%. ${b.coverage < 0.8 ? "The band missed its coverage target on the test. " : ""}Average test width ${pct(b.mean_test_width)}. The fixed baseline spanned ${pct(b.fixed_width)} with ${pct(b.fixed_coverage)} coverage.</p>`;
+}
+
 function overview(data) {
+  entryScreen(data);
   changeRange("1Y");
   const rates = Object.values(data.annualized);
   const min = Math.min(0, ...rates),
@@ -350,7 +401,7 @@ function strategy(s) {
   );
 }
 
-function forecast(m) {
+function forecast(m, weekly) {
   if (m.status !== "experimental") {
     $("forecast").innerHTML = shortHistory(m.required_rows);
     return;
@@ -363,6 +414,26 @@ function forecast(m) {
         ? "The validation winner did not beat zero return on the final test."
         : "The validation winner achieved a lower final error than zero return. This may not persist.";
   $("forecast").innerHTML =
+    (weekly?.interval
+      ? "<article><h2>5-session return estimate · " +
+        weekly.model +
+        "</h2>" +
+        metrics([
+          ["Estimated return", pct(weekly.estimated_return)],
+          [
+            "80% empirical range",
+            pct(weekly.interval.low) + " to " + pct(weekly.interval.high),
+          ],
+          ["Test coverage", pct(weekly.interval.coverage)],
+          ["Test windows", weekly.test_windows],
+        ]) +
+        outlook(weekly) +
+        "<p>Weekly test error " +
+        pct(weekly.mae) +
+        " vs. " +
+        pct(weekly.zero_return_mae) +
+        " for zero return. A shorter horizon generally reduces the spread. It does not imply a stronger directional signal.</p></article>"
+      : "") +
     "<article><h2>21-session return estimate · " +
     m.model +
     "</h2>" +
@@ -377,7 +448,9 @@ function forecast(m) {
     ]) +
     '<div class="notice">' +
     verdict +
-    "</div><p>Intervals use held-out calibration errors when enough history exists. Coverage is the share of test outcomes inside the estimated range.</p></article>" +
+    "</div>" +
+    outlook(m) +
+    "<p>Intervals use held-out calibration errors when enough history exists. Coverage is the share of test outcomes inside the estimated range.</p></article>" +
     "<article><h2>Forecasts vs. realized returns</h2><p>Frozen test from " +
     m.test_start +
     " through " +
