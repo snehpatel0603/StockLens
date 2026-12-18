@@ -33,7 +33,10 @@ async function api(path, opts = {}) {
   if (!response.headers.get("content-type")?.includes("application/json"))
     throw Error("Service unavailable. Retry later.");
   const data = await response.json();
-  if (!response.ok) throw Error(data.detail || "Unable to load market data.");
+  if (!response.ok)
+    throw Object.assign(Error(data.detail || "Unable to load market data."), {
+      status: response.status,
+    });
   return data;
 }
 function choicesOff() {
@@ -55,49 +58,38 @@ function showChoices(rows) {
   );
   $("choices").hidden = !rows.length;
 }
-async function find(submit) {
+async function find(nameOnly = false) {
   const id = ++queryId;
   const text = $("query").value.trim();
   if (!text) return;
   const code = text.toUpperCase().replaceAll(".", "-");
   const ticker = /^[A-Z][A-Z0-9-]{0,14}$/.test(code);
-  if (submit) status("Searching Yahoo Finance…");
+  if (!nameOnly && ticker && code === text && code.length <= 6)
+    return load(code, true);
+  status("Searching listings…");
   try {
     const rows = await api("search?q=" + encodeURIComponent(text));
     if (id !== queryId) return;
-    if (!submit) return showChoices(rows);
+
     const exact = rows.find((r) => r.symbol === code);
     if (exact) return load(exact.symbol);
-    // Don't silently replace a typed ticker with a loose search match.
-    if (ticker && text === code && code.length <= 5 && rows.length) {
-      showChoices(rows);
-      status("No exact ticker match. Choose a listing to continue.");
-      return;
-    }
     if (rows.length === 1 && (!ticker || text !== code))
       return load(rows[0].symbol);
     if (rows.length) {
       showChoices(rows);
       status("Choose the matching US listing above.");
-    } else if (ticker) load(code);
+    } else if (ticker && !nameOnly) load(code);
     else status("No matching US equities. Try the exchange ticker.");
   } catch (e) {
-    if (id !== queryId || !submit) return;
-    if (ticker && text === code) load(code);
+    if (id !== queryId) return;
+    if (!nameOnly && ticker && code.length <= 6) load(code);
     else status(e.message);
   }
 }
-let timer;
-$("query").oninput = () => {
-  clearTimeout(timer);
-  choicesOff();
-  if ($("query").value.trim().length >= 2)
-    timer = setTimeout(() => find(false), 400);
-};
+$("query").oninput = choicesOff;
 $("search").onsubmit = (e) => {
   e.preventDefault();
-  clearTimeout(timer);
-  find(true);
+  find();
 };
 $("search").onkeydown = (e) => {
   if (e.key === "Escape") choicesOff();
@@ -106,14 +98,13 @@ document.addEventListener("click", (e) => {
   if (!$("search").contains(e.target)) choicesOff();
 });
 
-async function load(symbol) {
-  clearTimeout(timer);
+async function load(symbol, tryName = false) {
   choicesOff();
   const id = ++request;
   scenarioId++;
   $("query").value = symbol;
   $("company").hidden = true;
-  status("Fetching Yahoo Finance history and evaluating " + symbol + "…");
+  status("Fetching market history and evaluating " + symbol + "…");
   try {
     const data = await api("research/" + encodeURIComponent(symbol));
     if (id !== request) return;
@@ -146,8 +137,30 @@ async function load(symbol) {
       "https://finance.yahoo.com/quote/" +
       encodeURIComponent(data.symbol) +
       "/";
+    const backup = data.source !== "Yahoo Finance";
+    $("provider").textContent = data.source;
+    if (backup)
+      $("provider").href =
+        data.source === "Tiingo"
+          ? "https://www.tiingo.com/"
+          : "https://eodhd.com/";
+    $("chart-title").textContent = backup
+      ? "Total return index"
+      : "Closing price";
+    $("basis").textContent = backup
+      ? "Adjusted history rebased to the latest close. Includes distributions."
+      : "Split-adjusted prices in USD. Price change excludes dividends.";
     $("source").textContent =
-      "Yahoo Finance · Quotes may be delayed. " +
+      (data.retry_after
+        ? "Rate limited · Cached prices fetched " +
+          new Date(data.fetched_at).toUTCString() +
+          ". Retry in " +
+          data.retry_after +
+          " seconds. "
+        : "") +
+      (backup
+        ? data.source + " · Backup end-of-day data. "
+        : "Yahoo Finance · Quotes may be delayed. ") +
       (data.as_of
         ? "Analysis uses the " +
           data.as_of +
@@ -187,6 +200,7 @@ async function load(symbol) {
   } catch (e) {
     if (id === request) {
       $("company").hidden = true;
+      if (tryName && e.status === 404) return find(true);
       status(e.message);
     }
   }
@@ -278,10 +292,9 @@ function overview(data) {
     " daily prices since " +
     data.history[0][0] +
     ". " +
-    q.splits.length +
-    " splits and " +
-    q.dividends +
-    " dividends reported. " +
+    (data.source === "Yahoo Finance"
+      ? q.splits.length + " splits and " + q.dividends + " dividends reported. "
+      : "") +
     q.missing_count +
     " internal gaps, " +
     q.invalid_bars +
@@ -296,7 +309,7 @@ function shortHistory(rows) {
   return (
     "<article><h2>More history needed</h2><p>This analysis requires " +
     rows +
-    " consecutive closing prices. Yahoo Finance provided " +
+    " consecutive closing prices. The provider supplied " +
     current.quality.contiguous_rows +
     " consecutive observations for this listing.</p></article>"
   );
@@ -617,4 +630,9 @@ $("risk-form").onsubmit = async (e) => {
     if (id === request) $("risk-data").textContent = err.message;
   }
 };
-load(new URLSearchParams(location.search).get("symbol") || "AAPL");
+const initial = new URLSearchParams(location.search).get("symbol");
+if (initial) load(initial);
+else
+  status(
+    "Enter a US ticker such as AAPL or a company name, then select Analyze.",
+  );
