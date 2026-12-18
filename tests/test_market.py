@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from stocklens import research, yahoo
+from stocklens import public_data, research, yahoo
 from stocklens.api import app
 
 NOW = datetime(2025, 1, 14, 17, tzinfo=UTC)  # midday in New York
@@ -61,10 +61,15 @@ def upstream(monkeypatch):
     # A queue makes an unexpected second fetch or fallback fail immediately.
     monkeypatch.delenv("TIINGO_API_KEY", raising=False)
     monkeypatch.delenv("EODHD_API_TOKEN", raising=False)
+    monkeypatch.setattr(public_data, "_until", {})
+    monkeypatch.setattr(public_data, "_directory", {})
+    monkeypatch.setattr(public_data, "_refresh_at", 0)
     responses = []
     requests = []
 
     def handle(request):
+        if request.url.host in {"www.sec.gov", "api.nasdaq.com"}:
+            return httpx.Response(503)
         assert request.url.host in {
             "query1.finance.yahoo.com",
             "query2.finance.yahoo.com",
@@ -417,3 +422,116 @@ def test_tiingo_http_and_cooldown(upstream, monkeypatch):
             r = upstream[0].get("/api/quote/" + ticker).json()
             assert r["source"] == "Tiingo" and r["as_of"] == "2025-01-13"
     assert len(requests) == 3
+
+
+def nasdaq(bars, symbol="NEW"):
+    return {
+        "data": {
+            "symbol": symbol,
+            "totalRecords": len(bars),
+            "tradesTable": {
+                "rows": [{"date": day, "close": price} for day, price in bars]
+            },
+        }
+    }
+
+
+def test_keyless_search_and_research_during_yahoo_cooldown(upstream, monkeypatch):
+    calls = []
+
+    def handle(request):
+        host = request.url.host
+        calls.append(host)
+        if host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+            return httpx.Response(429)
+        if host == "www.sec.gov":
+            return httpx.Response(
+                200,
+                json={
+                    "fields": ["cik", "name", "ticker", "exchange"],
+                    "data": [
+                        [1, "New Inc.", "NEW-B", "NYSE"],
+                        [2, "New OTC", "OFF", "OTC"],
+                        None,
+                    ],
+                },
+            )
+        assert host == "api.nasdaq.com"
+        assert request.url.path == "/api/quote/NEW.B/historical"
+        assert request.url.params["todate"] == "2025-01-13"
+        assert request.url.params["assetclass"] == "stocks"
+        return httpx.Response(
+            200,
+            json=nasdaq(
+                [
+                    ("01/14/2025", "$1,500"),
+                    ("01/13/2025", "$1,210.50"),
+                    ("01/10/2025", "$1,200"),
+                ],
+                "NEW/B",
+            ),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        client = upstream[0]
+        for q in ("New", "NEW.B"):
+            result = client.get("/api/search", params={"q": q}).json()
+            assert result == [
+                {
+                    "name": "New Inc.",
+                    "symbol": "NEW-B",
+                    "exchange": "NYSE",
+                    "source": "SEC",
+                }
+            ]
+        report = client.get("/api/research/NEW-B").json()
+        assert report["name"] == "New Inc."
+        assert report["source"] == "Nasdaq" and report["return_basis"] == "price"
+        assert report["history"] == [["2025-01-10", 1200], ["2025-01-13", 1210.5]]
+        assert report["quote"] is report["valuation"] is None
+        assert report["annualized"]["1"] is None
+        assert report["model"]["status"] == "insufficient_history"
+        assert client.get("/api/quote/NEW.B").json()["last_close"] == 1210.5
+        assert calls == [
+            "query2.finance.yahoo.com",
+            "www.sec.gov",
+            "query1.finance.yahoo.com",
+            "api.nasdaq.com",
+        ]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        {"data": None},
+        nasdaq([]),
+        nasdaq([("01/13/2025", "$100")], "OTHER"),
+        nasdaq([("01/13/2025", "$1,00")]),
+        nasdaq([("01/13/2025", "$0")]),
+        nasdaq([("01/13/2025", "$100"), ("01/13/2025", "$101")]),
+        nasdaq([("01/01/2025", "$100")]),
+        nasdaq([("12/23/2024", "$100")]),
+        nasdaq([("01/14/2025", "$100")]),
+    ],
+)
+def test_keyless_rejects_invalid_data(upstream, monkeypatch, data):
+    monkeypatch.setattr(public_data, "_get", lambda *args: data)
+    assert public_data.market("NEW", NOW) is None
+
+
+def test_nasdaq_cooldown_does_not_retry_or_mask_yahoo_error(upstream, monkeypatch):
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.host)
+        return httpx.Response(429, headers={"Retry-After": "37"})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        for ticker in ("XYZ", "ABC"):
+            res = upstream[0].get("/api/quote/" + ticker)
+            assert res.status_code == 429
+            assert res.headers["retry-after"] == "37"
+        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com"]

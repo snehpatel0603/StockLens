@@ -147,13 +147,14 @@ class Market:
     exchange: str
     fetched_at: datetime
     quote: dict | None
-    # Split-adjusted price and dividend-adjusted close, respectively.
+    # Provider close and analysis series in the declared return basis.
     rows: tuple[tuple[date, float, float], ...]
     splits: tuple[tuple[date, float], ...]
     dividends: int
     incomplete: int
     retry_after: int | None = None
     source: str = "Yahoo Finance"
+    return_basis: str = "total"
 
 
 def _positive(v):

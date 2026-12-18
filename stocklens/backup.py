@@ -7,7 +7,7 @@ from time import monotonic
 
 import httpx
 
-from . import sessions, yahoo
+from . import public_data, sessions, yahoo
 
 _cooldowns = {}
 _lock = Lock()
@@ -96,7 +96,7 @@ def search(query):
                 )
         if hits:
             return hits[:15]
-    return []
+    return public_data.search(query)
 
 
 def market(symbol, now):
@@ -142,4 +142,4 @@ def market(symbol, now):
             )
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-    return None
+    return public_data.market(symbol, now)

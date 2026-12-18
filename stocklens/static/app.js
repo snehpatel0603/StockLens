@@ -132,24 +132,32 @@ async function load(symbol, tryName = false) {
           minute: "2-digit",
         }) +
         " ET"
-      : "Last close · " + data.as_of;
-    $("provider").href =
-      "https://finance.yahoo.com/quote/" +
-      encodeURIComponent(data.symbol) +
-      "/";
+      : "Last available close · " + data.as_of;
     const backup = data.source !== "Yahoo Finance";
+    const pricesOnly = data.return_basis === "price";
+    const rebased = backup && !pricesOnly;
     $("provider").textContent = data.source;
-    if (backup)
-      $("provider").href =
-        data.source === "Tiingo"
-          ? "https://www.tiingo.com/"
-          : "https://eodhd.com/";
-    $("chart-title").textContent = backup
+    $("provider").href = {
+      Tiingo: "https://www.tiingo.com/",
+      EODHD: "https://eodhd.com/",
+      Nasdaq:
+        "https://www.nasdaq.com/market-activity/stocks/" +
+        encodeURIComponent(data.symbol.replaceAll("-", ".").toLowerCase()) +
+        "/historical",
+      "Yahoo Finance":
+        "https://finance.yahoo.com/quote/" +
+        encodeURIComponent(data.symbol) +
+        "/",
+    }[data.source];
+    $("chart-title").textContent = rebased
       ? "Total return index"
       : "Closing price";
-    $("basis").textContent = backup
+    $("basis").textContent = rebased
       ? "Adjusted history rebased to the latest close. Includes distributions."
       : "Split-adjusted prices in USD. Price change excludes dividends.";
+    $("return-basis").textContent = pricesOnly
+      ? "Price returns exclude dividends"
+      : "Adjusted for splits and dividends";
     $("source").textContent =
       (data.retry_after
         ? "Rate limited · Cached prices fetched " +
@@ -175,11 +183,16 @@ async function load(symbol, tryName = false) {
     if (!ready) return;
     const q = data.quality,
       warnings = [];
+    if (pricesOnly)
+      warnings.push(
+        "Returns, forecasts, backtests and risk estimates exclude dividends.",
+      );
     if (q.stale_sessions)
       warnings.push(
         "Last available close is " +
           q.stale_sessions +
-          " session(s) behind the exchange calendar. Treat this report as historical.",
+          (q.stale_sessions === 1 ? " session" : " sessions") +
+          " behind the exchange calendar. Treat this report as historical.",
       );
     if (q.missing_count)
       warnings.push(
@@ -600,7 +613,7 @@ function risk(data) {
       color: k === "p50" ? teal : null,
     })),
     usd,
-    "Simulated total return wealth by percentile",
+    "Simulated wealth by percentile",
     [
       [0, 4, "#d5f0e7"],
       [1, 3, "#8bd5bf"],
