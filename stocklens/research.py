@@ -36,11 +36,12 @@ def quote(market):
     return {
         "symbol": market.symbol,
         "name": market.name,
-        "source": "Yahoo Finance",
+        "source": market.source,
         "currency": "USD",
         "exchange": market.exchange,
         "fetched_at": market.fetched_at,
         "quote": market.quote,
+        "retry_after": market.retry_after,
         "as_of": market.rows[-1][0] if market.rows else None,
         "last_close": market.rows[-1][1] if market.rows else None,
     }
@@ -73,11 +74,18 @@ def report(market: yahoo.Market, horizon: int = 252, risk_free_rate: float = 0.0
         )
         scenario = valuation.calculate(assumptions, summary["last_close"])
 
+    history = [(day, close) for day, close, _ in market.rows]
+    if market.source != "Yahoo Finance":
+        # Backup raw prices span splits. Rebase total returns to the last close instead.
+        history = [
+            (day, adj / adjusted[-1] * summary["last_close"])
+            for day, _, adj in market.rows
+        ]
     return {
         **summary,
         "status": "ok",
         "snapshot_id": digest,
-        "history": [(day, close) for day, close, _ in market.rows],
+        "history": history,
         "quality": {
             **audit,
             "rows": len(days),
