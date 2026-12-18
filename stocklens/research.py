@@ -8,7 +8,7 @@ from threading import BoundedSemaphore
 
 import numpy as np
 
-from . import model, risk, sessions, valuation, yahoo
+from . import entry, model, risk, sessions, valuation, yahoo
 
 _training_slots = BoundedSemaphore(2)
 
@@ -26,10 +26,10 @@ def annualized(days, prices, years):
 
 
 @lru_cache(maxsize=32)
-def _fit(symbol, version, days, adjusted):
+def _fit(symbol, version, days, adjusted, horizon=21):
     # Include every session and adjusted price so upstream revisions force a refit.
     with _training_slots:
-        return model.evaluate(adjusted, days=days)
+        return model.evaluate(adjusted, days=days, horizon=horizon)
 
 
 def quote(market):
@@ -97,9 +97,17 @@ def report(market: yahoo.Market, horizon: int = 252, risk_free_rate: float = 0.0
             "dividends": market.dividends,
         },
         "annualized": {i: annualized(days, adjusted, i) for i in range(1, 11)},
+        "entry": entry.assess(
+            complete,
+            summary["last_close"],
+            audit["stale_sessions"] or market.retry_after,
+        ),
         "drawdown": float(complete[-1] / complete.max() - 1),
         "model": _fit(
             market.symbol, model.MODEL_VERSION, tuple(latest_days), tuple(complete)
+        ),
+        "weekly": _fit(
+            market.symbol, model.MODEL_VERSION, tuple(latest_days), tuple(complete), 5
         ),
         "risk": risk.analyze(complete, latest_days, risk_free_rate=risk_free_rate),
         "simulation": risk.simulate(complete, horizon=horizon),

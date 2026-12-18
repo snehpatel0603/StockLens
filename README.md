@@ -24,6 +24,12 @@ Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a 
 | [Valuation](docs/VALUATION.md) | Per-share equity cash flow, sensitivity grid and potential entry prices at editable discounts |
 | [Risk lab](docs/RISK.md) | Volatility, Sharpe ratio, drawdown, daily value at risk and expected shortfall, plus 10,000 simulated wealth paths |
 
+### Closing entry screen
+
+The overview shows a technical buy candidate only when the last completed close and the 50-session average both exceed the 200-session average, and the close lies within the pullback zone. Divide and multiply the 20-session average by 1 + half the sample standard deviation of the last 20 daily returns. Clip the lower limit to the 200-session average. Only prices strictly above that trend qualify. A broken trend, stale data or fewer than 200 consecutive sessions cannot generate a buy. Levels use the analysis series rebased to the closing price. This screen does not use intraday quotes or the editable DCF range.
+
+The historical replay enters at the next close, holds for 21 sessions, skips overlapping positions and deducts 0.10% per side. The sample is descriptive and has no independent validation as a strategy. ML forecasts are separate. See [the forecast protocol](MODEL.md) for the five-session and 21-session comparisons. The [Claude trading skills](https://github.com/tradermonty/claude-trading-skills) informed the review of trend and backtest practices. No third-party skill executes in the app.
+
 ### Reading the results
 
 - The closing price chart measures price change. Annualized returns use Yahoo adjusted closes including the provider's split and dividend adjustments. Each starting observation must fall on or within seven days before its anniversary. Compounding uses actual elapsed days divided by 365.2425. Missing tenors stay blank.
