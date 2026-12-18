@@ -1,5 +1,6 @@
 """Keyless US company search and end-of-day price history."""
 
+import logging
 import re
 from datetime import datetime, timedelta
 from threading import Lock
@@ -9,7 +10,8 @@ import httpx
 
 from . import sessions, yahoo
 
-_locks = {"SEC": Lock(), "Nasdaq": Lock()}
+_log = logging.getLogger(__name__)
+_locks = {"SEC": Lock(), "Nasdaq": Lock(), "Nasdaq Trader": Lock()}
 _until = {}
 _directory = {}
 _refresh_at = 0
@@ -34,14 +36,55 @@ def _get(source, url, params=None):
                     response.headers.get("Retry-After")
                 )
             if response.status_code == 200:
-                return response.json()
-        except (httpx.HTTPError, ValueError):
-            pass
+                return response.text if source == "Nasdaq Trader" else response.json()
+            _log.warning("%s returned HTTP %d", source, response.status_code)
+        except (httpx.HTTPError, ValueError) as exc:
+            # Never log request URLs, ticker queries, credentials or provider bodies.
+            _log.warning("%s request failed (%s)", source, type(exc).__name__)
         return None
 
 
+def _trader_listings():
+    contents = _get(
+        "Nasdaq Trader", "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt"
+    )
+    if not isinstance(contents, str) or not contents.startswith(
+        "Nasdaq Traded|Symbol|Security Name|Listing Exchange|Market Category|ETF|Round Lot Size|Test Issue|"
+    ):
+        return {}
+    exchanges = {
+        "N": "NYSE",
+        "Q": "Nasdaq",
+        "A": "NYSE American",
+        "P": "NYSE Arca",
+        "Z": "CBOE",
+        "V": "IEX",
+    }
+    records = {}
+    for line in contents.splitlines()[1:]:
+        fields = line.split("|")
+        if len(fields) < 8 or fields[0] != "Y" or fields[5] != "N" or fields[7] != "N":
+            continue
+        code = fields[1].replace(".", "-")
+        name = fields[2].strip()
+        if (
+            fields[3] in exchanges
+            and yahoo.SYMBOL.fullmatch(code)
+            and re.search(
+                r"\b(common|ordinary|depositary|depository|class [a-z])\b",
+                name,
+                re.IGNORECASE,
+            )
+            and not re.search(
+                r"\b(warrants?|rights?|units?|preferred|notes?)\b", name, re.IGNORECASE
+            )
+        ):
+            records[code] = (name, exchanges[fields[3]], "Nasdaq Trader")
+    return records
+
+
 def listings():
-    """Cache one SEC directory for six hours, retry failed refreshes after a minute."""
+    """Cache one live directory for six hours, retry failed refreshes after a minute."""
     global _directory, _refresh_at
     with _directory_lock:
         if monotonic() < _refresh_at:
@@ -64,23 +107,23 @@ def listings():
                     and isinstance(name, str)
                     and name
                 ):
-                    records[symbol] = (name, exchange)
-        _directory = records
-        _refresh_at = monotonic() + (21600 if records else 60)
-        return records
+                    records[symbol] = (name, exchange, "SEC")
+        _directory = records or _trader_listings()
+        _refresh_at = monotonic() + (21600 if _directory else 60)
+        return _directory
 
 
 def search(query):
     key = query.casefold().replace(".", "-")
     matches = []
-    for symbol, (name, exchange) in listings().items():
+    for symbol, (name, exchange, source) in listings().items():
         code, title = symbol.casefold(), name.casefold().replace(".", "-")
         if code.startswith(key) or key in title:
             rank = (code != key, not title.startswith(key), not code.startswith(key))
-            matches.append((rank, symbol, name, exchange))
+            matches.append((rank, symbol, name, exchange, source))
     return [
-        {"symbol": symbol, "name": name, "exchange": exchange, "source": "SEC"}
-        for _, symbol, name, exchange in sorted(matches)[:15]
+        {"symbol": symbol, "name": name, "exchange": exchange, "source": source}
+        for _, symbol, name, exchange, source in sorted(matches)[:15]
     ]
 
 
@@ -98,12 +141,15 @@ def market(symbol, now):
             "limit": 5000,
         },
     )
+    if payload is None:
+        return None
     try:
         data = payload["data"]
         if data["symbol"].replace("/", "-").replace(".", "-") != symbol:
             return None
         bars = data["tradesTable"]["rows"]
         if not isinstance(bars, list) or len(bars) != int(data["totalRecords"]):
+            _log.warning("Nasdaq returned an incomplete page")
             return None
         rows = []
         for bar in reversed(bars):
@@ -119,10 +165,12 @@ def market(symbol, now):
             rows.append((day, price, price))
         audit = sessions.audit([r[0] for r in rows], now)
         if not rows or audit["unexpected_count"] or audit["stale_sessions"] > 3:
+            _log.warning("Nasdaq did not pass session checks")
             return None
-    except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError) as exc:
+        _log.warning("Nasdaq returned unusable history (%s)", type(exc).__name__)
         return None
-    name, exchange = listings().get(symbol, (symbol, "US"))
+    name, exchange, _ = listings().get(symbol, (symbol, "US", None))
     return yahoo.Market(
         symbol,
         name,

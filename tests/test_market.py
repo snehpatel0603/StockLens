@@ -68,7 +68,11 @@ def upstream(monkeypatch):
     requests = []
 
     def handle(request):
-        if request.url.host in {"www.sec.gov", "api.nasdaq.com"}:
+        if request.url.host in {
+            "www.sec.gov",
+            "api.nasdaq.com",
+            "www.nasdaqtrader.com",
+        }:
             return httpx.Response(503)
         assert request.url.host in {
             "query1.finance.yahoo.com",
@@ -535,3 +539,37 @@ def test_nasdaq_cooldown_does_not_retry_or_mask_yahoo_error(upstream, monkeypatc
             assert res.status_code == 429
             assert res.headers["retry-after"] == "37"
         assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com"]
+
+
+def test_trader_search_when_sec_unavailable(upstream, monkeypatch, caplog):
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.host)
+        if request.url.host == "www.sec.gov":
+            return httpx.Response(403, text="private response text")
+        assert request.url.host == "www.nasdaqtrader.com"
+        return httpx.Response(
+            200,
+            text="""Nasdaq Traded|Symbol|Security Name|Listing Exchange|Market Category|ETF|Round Lot Size|Test Issue|Financial Status
+Y|NEW.B|New Inc. Common Stock|N| |N|100|N|
+Y|NO|New Test Common Stock|Q|Q|N|100|Y|N
+Y|OFF|New Fund Common Stock|Q|Q|Y|100|N|N
+Y|NEWX|New Inc. Class A Warrants|Q|Q|N|100|N|N
+""",
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        for query in ("New", "NEW.B"):
+            assert public_data.search(query) == [
+                {
+                    "symbol": "NEW-B",
+                    "name": "New Inc. Common Stock",
+                    "exchange": "NYSE",
+                    "source": "Nasdaq Trader",
+                }
+            ]
+    assert calls == ["www.sec.gov", "www.nasdaqtrader.com"]
+    assert "SEC returned HTTP 403" in caplog.text
+    assert "private response text" not in caplog.text
