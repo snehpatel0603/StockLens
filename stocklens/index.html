@@ -38,7 +38,7 @@
           </svg>
           <input
             id="query"
-            aria-label="Search Yahoo Finance by ticker or company"
+            aria-label="Search by ticker or company"
             placeholder="Ticker or company name"
             autocomplete="off"
             maxlength="80"
@@ -93,7 +93,7 @@
             </article>
             <article>
               <h2>Annualized returns</h2>
-              <p>Adjusted for splits and dividends</p>
+              <p id="return-basis">Adjusted for splits and dividends</p>
               <div id="returns"></div>
             </article>
           </div>
@@ -106,8 +106,8 @@
               <p>
                 Return periods use the closest valid close on or before each
                 anniversary, within seven days. Training, simulations and risk
-                use consecutive completed US sessions after the last gap. Yahoo
-                Finance may revise adjustments.
+                use consecutive completed US sessions after the last gap. Providers
+                may revise adjustments.
               </p>
             </details>
           </article>
