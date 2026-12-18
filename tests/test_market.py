@@ -59,6 +59,8 @@ def as_chart(item):
 @pytest.fixture
 def upstream(monkeypatch):
     # A queue makes an unexpected second fetch or fallback fail immediately.
+    monkeypatch.delenv("TIINGO_API_KEY", raising=False)
+    monkeypatch.delenv("EODHD_API_TOKEN", raising=False)
     responses = []
     requests = []
 
@@ -79,7 +81,9 @@ def upstream(monkeypatch):
     monkeypatch.setattr(sqlite3, "connect", reject_db)
     monkeypatch.setattr(yahoo, "datetime", FrozenClock)
     monkeypatch.setattr(yahoo, "monotonic", lambda: 10000)
-    caches = (yahoo._market, yahoo._statements, yahoo._search, research._fit)
+    monkeypatch.setattr(yahoo, "_until", {})
+    monkeypatch.setattr(yahoo, "_recent", yahoo.OrderedDict())
+    caches = (yahoo._statements, yahoo._search, research._fit)
     for f in caches:
         f.cache_clear()
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
@@ -117,7 +121,7 @@ def test_name_search_restricts_quotes_and_caches(upstream):
             {"symbol": "NEW", "name": "New Company", "exchange": "NYQ"}
         ]
     assert len(requests) == 1
-    assert requests[0].url.params["q"] == "New Company"
+    assert requests[0].url.params["q"] == "new company"
 
 
 def test_quote_and_report_use_same_snapshot_without_mixing_partial_bars(upstream):
@@ -197,7 +201,6 @@ def test_first_day_listing_has_quote_but_no_completed_history(upstream):
     ("error", "expected"),
     [
         (httpx.Response(404), 404),
-        (httpx.Response(429), 429),
         (httpx.Response(503), 502),
         (httpx.ReadTimeout("upstream timed out"), 502),
         (httpx.Response(200, text="unreadable"), 502),
@@ -325,11 +328,92 @@ def test_adjusted_revision_invalidates_fit_but_not_annual_statements(
     )
     assert fitted == [tuple(adjusted)]
     # Cross a chart cache boundary but stay within the hour's fundamentals TTL.
-    monkeypatch.setattr(yahoo, "monotonic", lambda: 10061)
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 10301)
     adjusted[40] -= 0.1
     responses.append(as_chart(item))
     revised = client.get("/api/research/NEW").json()
     assert revised["snapshot_id"] != report["snapshot_id"]
     assert revised["as_of"] == report["as_of"]
     assert len(fitted) == 2 and fitted[-1] == tuple(adjusted)
+    assert len(requests) == 3
+
+
+def test_cooldown_and_retry(upstream, monkeypatch):
+    client, responses, requests = upstream
+    responses.extend(
+        [httpx.Response(429, headers={"Retry-After": "90"}), as_chart(chart())]
+    )
+    failed = client.get("/api/quote/NEW")
+    assert failed.status_code == 429 and failed.headers["retry-after"] == "90"
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 10060)
+    assert client.get("/api/quote/OTHER").headers["retry-after"] == "30"
+    assert len(requests) == 1
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 10091)
+    assert client.get("/api/quote/NEW").status_code == 200
+
+
+def test_recent_quote_is_marked_and_expires(upstream, monkeypatch):
+    client, responses, requests = upstream
+    responses.extend(
+        [as_chart(chart()), httpx.Response(429, headers={"Retry-After": "4000"})]
+    )
+    first = client.get("/api/quote/NEW").json()
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 10301)
+    cached = client.get("/api/quote/NEW").json()
+    assert cached == {**first, "retry_after": 4000}
+    assert client.get("/api/quote/OTHER").status_code == 429
+    monkeypatch.setattr(yahoo, "monotonic", lambda: 13601)
+    assert client.get("/api/quote/NEW").status_code == 429
+    assert len(requests) == 2
+
+
+def test_backup_chain_uses_one_price_basis(upstream, monkeypatch):
+    from stocklens import backup
+
+    monkeypatch.setattr(backup, "_cooldowns", {})
+    monkeypatch.setenv("TIINGO_API_KEY", "test1")
+    monkeypatch.setenv("EODHD_API_TOKEN", "test2")
+    client, responses, requests = upstream
+    responses.append(httpx.Response(429))
+    calls = []
+
+    def fake(provider, key, path, params):
+        calls.append(provider)
+        if provider == "Tiingo":
+            return [{"date": "2025-01-10", "close": 200, "adjClose": None}]
+        return [
+            {"date": "2025-01-10", "close": 200, "adjusted_close": 100},
+            {"date": "2025-01-13", "close": 110, "adjusted_close": 110},
+        ]
+
+    monkeypatch.setattr(backup, "_get", fake)
+    report = client.get("/api/research/NEW").json()
+    assert calls == ["Tiingo", "EODHD"]
+    assert report["source"] == "EODHD" and report["history"][0][1] == pytest.approx(100)
+    assert report["valuation"] is None and report["quote"] is None
+    assert len(requests) == 1
+
+
+def test_tiingo_http_and_cooldown(upstream, monkeypatch):
+    from stocklens import backup
+
+    monkeypatch.setattr(backup, "_cooldowns", {})
+    monkeypatch.setenv("TIINGO_API_KEY", "test1")
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        if request.url.host == "query1.finance.yahoo.com":
+            return httpx.Response(429)
+        assert request.url.host == "api.tiingo.com"
+        assert request.headers["Authorization"] == "Token test1"
+        return httpx.Response(
+            200, json=[{"date": "2025-01-13T00:00:00Z", "close": 101, "adjClose": 101}]
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        for ticker in ("ABC", "XYZ"):
+            r = upstream[0].get("/api/quote/" + ticker).json()
+            assert r["source"] == "Tiingo" and r["as_of"] == "2025-01-13"
     assert len(requests) == 3

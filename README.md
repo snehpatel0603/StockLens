@@ -15,7 +15,7 @@ python -m uvicorn stocklens.api:app --host 127.0.0.1 --port 8866
 
 On Windows PowerShell, replace the first two lines with `py -3.12 -m venv .venv` and `.venv\Scripts\Activate.ps1`.
 
-Open [StockLens](http://127.0.0.1:8866/) for a freshly requested AAPL example. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
+Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
 
 | Section | What to inspect |
 | --- | --- |
@@ -31,6 +31,19 @@ Open [StockLens](http://127.0.0.1:8866/) for a freshly requested AAPL example. T
 - The trading simulation executes at the next close after a signal and charges 0.10% per change of position. Delayed execution shifts its return window by one session. It compares with buy and hold on matched dates.
 - The starting DCF scenario assumes 5% annual cash flow growth for five years, a 10% cost of equity and 2% terminal growth. Entry prices apply 15–30% discounts. These are editable examples. Only the proposed starting cash flow comes from company data. Verify its sustainability and per-share basis. Growth, discount rates and margins are assumptions. The signal backtest does not validate these prices.
 - The risk lab starts with $10,000 and samples blocks of historical returns. Its loss frequency describes the simulated paths. It cannot assign a reliable probability to future losses.
+
+## Optional automatic failover
+
+Yahoo Finance is primary. On throttling or upstream failure, StockLens tries [Tiingo](https://www.tiingo.com/account/api/token) then [EODHD](https://eodhd.com/register) when configured. Add either or both as **server environment variables** (Render → Environment), then restart the service.
+
+| Variable | Purpose |
+| --- | --- |
+| `TIINGO_API_KEY` | Tiingo US daily prices and search |
+| `EODHD_API_TOKEN` | EODHD US daily prices and search |
+
+No .env file is loaded automatically. Keep keys out of Git and the browser. History coverage, quotas and redistribution rights depend on your plan. Without credentials only AAPL has a backup via EODHD's public demo token. Enter uppercase tickers directly to skip name search. No prices are fetched on a blank landing page or as you type.
+
+Fallback reports use one end-of-day feed for the entire period. Their chart rebases adjusted prices to the final close to avoid plotting raw splits. Automatic DCF is disabled on backup data without verified split information. Manual scenarios remain available. The app returns to Yahoo on the next request after the chart cache and cooldown expire. Caches and cooldowns are per process.
 
 ## Data flow
 
@@ -52,8 +65,8 @@ flowchart LR
 - The adapter requests about 11 years of daily prices for USD equities on supported US exchanges. An NYSE session calendar approximates US listings, including early closes. Partial sessions are excluded. Invalid price pairs are skipped and counted. Duplicate dates and off-calendar dates fail closed. Gaps trim model and risk inputs to the newest consecutive run. No prices are forward filled.
 - A first-day listing can show a quote while awaiting its first close. Fewer than 253 consecutive closes suppress annualized risk statistics and simulation. Fewer than 504 suppress model fitting. A short post-IPO record never gets extended with another company's history.
 - Annual statements use a common fiscal date. Unreconciled, stale, nonpositive, incomplete or split-ambiguous data can disable the automatic DCF. Missing statements leave price research available. No current fundamentals enter past model features.
-- Bounded in-process caches reuse searches for up to 120 seconds, chart responses for up to 60 seconds and annual statements for up to one hour. On fresh chart retrieval, any revised adjusted price or trading date invalidates the corresponding model fit. The report includes a SHA-256 fingerprint of its daily bars. Nothing needs seeding. Legacy CSV and fixture utilities are isolated from the API.
-- Searches and symbols go to Yahoo Finance. Its unofficial endpoints can change, rate-limit or refuse requests. A price outage returns an explicit error. The application never silently substitutes sample prices. Check [Yahoo's terms](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) and data rights before use or redistribution. This build is intended for personal research. Public deployment needs a Python service and appropriate market-data rights.
+- Bounded in-process caches reuse searches for up to 30 minutes, chart responses for five minutes and annual statements for up to six hours. On HTTP 429, each affected service pauses for Yahoo’s Retry-After interval (default 120 seconds). A previously successful same-symbol chart less than an hour old may be shown with its original timestamp and a rate-limit notice. No market requests run on an empty landing page or while typing. On fresh chart retrieval, any revised adjusted price or trading date invalidates the corresponding model fit. The report includes a SHA-256 fingerprint of its daily bars. Nothing needs seeding. Legacy CSV and fixture utilities are isolated from the API.
+- Searches and symbols go to Yahoo Finance. Its unofficial endpoints can change, rate-limit or refuse requests. Without a usable cached chart a price outage returns an explicit error. The application never silently substitutes sample prices. Check [Yahoo's terms](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) and data rights before use or redistribution. This build is intended for personal research. Public deployment needs a Python service and appropriate market-data rights.
 
 ## API and development
 

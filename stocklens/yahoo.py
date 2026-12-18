@@ -3,8 +3,10 @@
 import math
 import re
 import ssl
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from threading import Lock
 from time import monotonic
@@ -40,13 +42,53 @@ def normalize(symbol):
     return ticker
 
 
+# Gate each service separately so an optional statements outage cannot block quotes.
+_until = {}
+_gates = {name: Lock() for name in ("search", "history", "statements")}
+
+
+def _retry_seconds(header):
+    if header:
+        try:
+            if header.isdecimal():
+                return max(1, int(header))
+            return max(
+                1,
+                math.ceil(
+                    (parsedate_to_datetime(header) - datetime.now(UTC)).total_seconds()
+                ),
+            )
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return 120
+
+
+class Throttled(ProviderError):
+    def __init__(self, seconds):
+        self.retry_after = seconds
+        super().__init__(
+            f"Yahoo Finance rate limit reached. Try again in {seconds} seconds.", 429
+        )
+
+
 def _read(url, params):
+    service = (
+        "search" if url == SEARCH else "history" if "/chart/" in url else "statements"
+    )
+    with _gates[service]:
+        wait = _until.get(service, 0) - monotonic()
+        if wait > 0:
+            raise Throttled(math.ceil(wait))
+        return _fetch(url, params, service)
+
+
+def _fetch(url, params, service):
     try:
         r = HTTP.get(url, params=params)
         if r.status_code == 429:
-            raise ProviderError(
-                "Yahoo Finance rate limit reached. Try again later.", 429
-            )
+            delay = _retry_seconds(r.headers.get("Retry-After"))
+            _until[service] = monotonic() + delay
+            raise Throttled(delay)
         if r.status_code == 404:
             raise ProviderError("No Yahoo Finance history for that ticker.", 404)
         r.raise_for_status()
@@ -61,7 +103,19 @@ def _read(url, params):
 
 
 def search(query):
-    return _search(query.strip(), int(monotonic() // 120))
+    key = query.strip().casefold()
+    with _locks[hash(key) % len(_locks)]:
+        try:
+            return _search(key, int(monotonic() // 1800))
+        except ProviderError as exc:
+            if exc.status not in (429, 502):
+                raise
+            from . import backup
+
+            results = backup.search(key)
+            if results:
+                return results
+            raise
 
 
 @lru_cache(maxsize=128)
@@ -98,6 +152,8 @@ class Market:
     splits: tuple[tuple[date, float], ...]
     dividends: int
     incomplete: int
+    retry_after: int | None = None
+    source: str = "Yahoo Finance"
 
 
 def _positive(v):
@@ -195,14 +251,40 @@ def parse_chart(data, symbol, now):
 _locks = [Lock() for _ in range(16)]
 
 
+_gates_cache = Lock()
+_recent = OrderedDict()
+
+
 def market(symbol):
     symbol = normalize(symbol)
-    with _locks[hash(symbol) % len(_locks)]:
-        return _market(symbol, int(monotonic() // 60))
+    with _gates_cache:
+        prior = _recent.get(symbol)
+        if prior and monotonic() - prior[0] < 300:
+            return prior[1]
+        try:
+            result = _market(symbol)
+        except ProviderError as exc:
+            if exc.status not in (429, 502):
+                raise
+            from . import backup
+
+            result = backup.market(symbol, datetime.now(UTC))
+            if result is None:
+                if (
+                    isinstance(exc, Throttled)
+                    and prior
+                    and monotonic() - prior[0] < 3600
+                ):
+                    return replace(prior[1], retry_after=exc.retry_after)
+                raise
+        _recent[symbol] = (monotonic(), result)
+        _recent.move_to_end(symbol)
+        if len(_recent) > 64:
+            _recent.popitem(last=False)
+        return result
 
 
-@lru_cache(maxsize=64)
-def _market(symbol, bucket):
+def _market(symbol):
     now = datetime.now(UTC)
     data = _read(
         f"{BASE}/v8/finance/chart/{symbol}",
@@ -232,8 +314,13 @@ def _statements(symbol, bucket):
 
 
 def cash_flow(snapshot):
+    if snapshot.source != "Yahoo Finance":
+        return fundamentals.unavailable(
+            "Automatic valuation is unavailable on the backup feed. Verify share and split basis before entering cash flow."
+        )
     try:
-        payload = _statements(snapshot.symbol, int(monotonic() // 3600))
+        with _locks[hash(snapshot.symbol) % len(_locks)]:
+            payload = _statements(snapshot.symbol, int(monotonic() // 21600))
     except ProviderError as exc:
         return fundamentals.unavailable(str(exc))
     return fundamentals.parse(

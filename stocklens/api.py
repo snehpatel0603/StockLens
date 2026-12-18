@@ -17,7 +17,12 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 @app.exception_handler(yahoo.ProviderError)
 async def provider_error(request, exc):
-    return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+    headers = (
+        {"Retry-After": str(exc.retry_after)}
+        if isinstance(exc, yahoo.Throttled)
+        else {}
+    )
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -65,6 +70,8 @@ def value(symbol: str, assumptions: valuation.Assumptions, as_of: date | None = 
         raise HTTPException(409, "No matching close. Refresh the research data first.")
     return {
         "symbol": snapshot["symbol"],
+        "source": snapshot["source"],
+        "retry_after": snapshot["retry_after"],
         "as_of": snapshot["as_of"],
         **valuation.calculate(assumptions, snapshot["last_close"]),
     }
