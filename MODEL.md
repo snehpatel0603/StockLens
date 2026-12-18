@@ -12,7 +12,7 @@
 
 ## What gets fitted
 
-The current protocol is `walk-forward-v1`. It needs at least 504 positive, finite, ascending-in-time daily observations. A 64-price trailing window supplies 1-, 5-, 21- and 63-row momentum, population standard deviations of daily returns over 21 and 63 rows, and drawdown from the highest price in that window. Each feature uses only prices known through the origin's close.
+The current protocol is `walk-forward-v2`. It needs at least 504 positive, finite, ascending-in-time daily observations. A 64-price trailing window supplies 1-, 5-, 21- and 63-row momentum, population standard deviations of daily returns over 21 and 63 rows, and drawdown from the highest price in that window. Each feature uses only prices known through the origin's close.
 
 | Candidate | Fixed configuration |
 | --- | --- |
@@ -34,10 +34,21 @@ Both ensembles use seed 17. Predictions have a floor of −100%. No hyperparamet
 
 When supplied, dates must increase strictly and match the price count. Without dates, the report uses null date fields. For isolated experiments, `evaluate(prices, model_factory=Factory)` compares a custom estimator against zero. Provide a unique `name`, `fit(X, y)` returning the fitted object, and `predict(X)` returning one finite return per row. Keep preprocessing inside fit and predictions independent of neighboring test rows.
 
+## Long or cash simulation
+
+The separate `strategy` result applies a fixed rule to the selected model's frozen test predictions. It never feeds back into model selection, calibration or valuation.
+
+- A positive prediction at close `t` allocates 100% to the stock at close `t+1`. A zero or negative prediction holds cash at zero interest. Each allocation lasts through close `t+22`, so the forecast and investment windows differ by one row. Entries and exits use adjusted price ratios.
+- Incomplete windows are skipped. The simulation returns null if none are complete. `start` and `end` mark the first execution and final liquidation. `exposure` is the fraction of complete windows invested.
+- Deduct 10 basis points from wealth for each change of position. Buying or selling counts as one trade. Staying invested across a boundary is free. The portfolio starts and ends in cash, including the final sale if needed.
+- `net_return` and `buy_hold_return` are cumulative simple returns after costs over the same period. Buy-and-hold pays both entry and exit costs. For example, a 10% gain on one round trip becomes `1.10 × 0.999² − 1`, about 9.78%.
+
+These hypothetical returns assume exact closing fills and fractional shares. The fixed cost is illustrative. Taxes, market impact and variable spreads are omitted.
+
 ## Limits and reproducibility
 
 Adjusted prices can be revised. This experiment assumes the imported history is valid and does not reconstruct historical releases or a point-in-time universe including delisted names. A row counts as a session only when the imported sample follows a complete trading calendar. Refits, overlapping training labels, regime shifts and dependent returns limit interval calibration. Synthetic runs validate software behavior only.
 
-These are close-to-close prediction errors. They do not measure executable trading profits, account for slippage, or justify a buy signal. Preserve the data snapshot, as-of date and model version when comparing runs. Changing the snapshot can move the test boundary. Repeatedly tuning against an inspected test period invalidates its use as independent evidence.
+Forecast errors and simulated returns cannot establish executable profits or justify a buy signal. Preserve the data snapshot, as-of date and model version when comparing runs. Changing the snapshot can move the test boundary. Repeatedly tuning against an inspected test period invalidates its use as independent evidence.
 
 Run `python -m pytest -q tests/test_model.py` to check purging, future-price perturbations, benchmark selection, chronological reporting and metric arithmetic.

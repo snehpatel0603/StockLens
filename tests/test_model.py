@@ -127,3 +127,47 @@ def test_flat_and_short_series():
         model.evaluate([1, np.nan])
     with pytest.raises(ValueError):
         model.evaluate([2, 3], days=[date.today()] * 2)
+
+
+def test_strategy_execution_delay_turnover_and_costs():
+    origins = np.arange(4) * 21
+    prices = np.full(86, 100.0)
+    prices[0] = 10.0  # Untradable jump before the first fill.
+    prices[[1, 22, 43, 64, 85]] = [100, 110, 120, 60, 90]
+    dates_ = dates(len(prices))
+    report = model._strategy(prices, origins, np.array([0.01, 0.03, 0.0, 0.02]), dates_)
+    assert report["start"] == str(dates_[1]) and report["end"] == str(dates_[85])
+    assert report["windows"] == 4 and report["exposure"] == 0.75
+    # Buy once for two windows, sell, then buy again and liquidate.
+    assert report["trades"] == 4 and report["one_way_cost"] == 0.001
+    assert report["net_return"] == pytest.approx(1.2 * 1.5 * 0.999**4 - 1)
+    assert report["buy_hold_return"] == pytest.approx(0.9 * 0.999**2 - 1)
+
+
+def test_strategy_drops_incomplete_round_trips():
+    prices = np.arange(1.0, 45.0)
+    origins = np.array([0, 21])
+    predictions = np.array([0.0, 1.0])
+    assert model._strategy(prices[:22], origins, predictions, None) is None
+    report = model._strategy(prices[:43], origins, predictions, None)
+    assert report["windows"] == 1
+    assert report["net_return"] == report["trades"] == report["exposure"] == 0
+    assert report["buy_hold_return"] == pytest.approx(23 / 2 * 0.999**2 - 1)
+    assert report["start"] is report["end"] is None
+
+
+def test_strategy_uses_preselected_frozen_signal_despite_reversal():
+    n = 1051  # Final 21-row label exists but final delayed fill does not.
+    days = dates(n)
+    origin = model._splits(n)[2][0] + model.LOOKBACK
+    p = 100 * 1.001 ** np.arange(n)
+    p[origin + 1 :] = p[origin] * 0.995 ** np.arange(1, n - origin)
+    report = model.evaluate(p, model.Ridge, days=days)
+    simulation = report["strategy"]
+    assert simulation["windows"] == report["test_windows"] - 1
+    assert simulation["start"] == str(days[origin + 1])
+    assert simulation["end"] == str(days[-21])
+    assert simulation["exposure"] == 1
+    assert simulation["trades"] == 2
+    assert simulation["net_return"] < 0
+    assert simulation["net_return"] == pytest.approx(simulation["buy_hold_return"])

@@ -6,7 +6,8 @@ from math import ceil
 import numpy as np
 from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor
 
-MODEL_VERSION = "walk-forward-v1"
+MODEL_VERSION = "walk-forward-v2"
+ONE_WAY_COST = 0.001
 HORIZON = 21
 LOOKBACK = 63
 MIN_ROWS = 504
@@ -96,6 +97,31 @@ def _mae(errors):
     return float(np.mean(np.abs(errors)))
 
 
+def _strategy(prices, origins, predictions, days):
+    """Replay the preselected model, trading one close after each signal."""
+    entries = origins + 1
+    complete = entries + HORIZON < len(prices)
+    entries = entries[complete]
+    if not len(entries):
+        return None
+    exits = entries + HORIZON
+    invested = predictions[complete] > 0
+    # Positions are contiguous. Count only changes, starting and ending in cash.
+    trades = int(np.count_nonzero(np.diff(invested, prepend=False, append=False)))
+    growth = float(np.prod(prices[exits[invested]] / prices[entries[invested]]))
+    buy_hold = float(prices[exits[-1]] / prices[entries[0]])
+    return {
+        "windows": len(entries),
+        "start": str(days[entries[0]]) if days is not None else None,
+        "end": str(days[exits[-1]]) if days is not None else None,
+        "net_return": growth * (1 - ONE_WAY_COST) ** trades - 1,
+        "buy_hold_return": buy_hold * (1 - ONE_WAY_COST) ** 2 - 1,
+        "exposure": float(invested.mean()),
+        "one_way_cost": ONE_WAY_COST,
+        "trades": trades,
+    }
+
+
 def evaluate(prices, model_factory=None, *, days=None):
     """Run a model race, then audit the locked choice on a separate final block."""
     p = np.asarray(prices, dtype=float)
@@ -180,6 +206,7 @@ def evaluate(prices, model_factory=None, *, days=None):
                 }
             )
 
+    strategy = _strategy(p, test + LOOKBACK, predictions[choice], days)
     estimate = float(_predict(winner, x, y, np.array([len(x) - 1]))[0])
     interval = None
     if radius is not None:
@@ -217,6 +244,7 @@ def evaluate(prices, model_factory=None, *, days=None):
             }
             for name, error in errors.items()
         ],
+        "strategy": strategy,
         "backtest": [
             {
                 "origin": stamp(i),
