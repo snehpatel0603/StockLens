@@ -21,6 +21,7 @@ from . import (
     accounts,
     alpaca,
     company,
+    feeds,
     markets,
     news,
     public_data,
@@ -76,7 +77,7 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 async def provider_error(request, exc):
     headers = (
         {"Retry-After": str(exc.retry_after)}
-        if isinstance(exc, yahoo.Throttled)
+        if isinstance(exc, (yahoo.Throttled, feeds.Unavailable))
         else {}
     )
     detail = str(exc)
@@ -134,10 +135,13 @@ async def prevent_storage(request: Request, call_next):
     return response
 
 
+public_provider = feeds
+
+
 def market(request: Request, symbol: str):
     if request.app is personal or accounts.use_alpaca(request):
         return alpaca.with_trade(alpaca.market(symbol))
-    return yahoo.market(symbol)
+    return public_provider.market(symbol)
 
 
 routes = APIRouter()
@@ -155,7 +159,7 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
         raise HTTPException(422, "Enter a ticker or company.")
     if request.app is personal or accounts.use_alpaca(request):
         return public_data.search(q.strip())
-    return yahoo.search(q)
+    return public_provider.search(q)
 
 
 @routes.get("/api/public-news/{symbol}")

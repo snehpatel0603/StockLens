@@ -159,10 +159,6 @@ async function load(symbol, tryName = false) {
         "https://www.nasdaq.com/market-activity/stocks/" +
         encodeURIComponent(data.symbol.replaceAll("-", ".").toLowerCase()) +
         "/historical",
-      "Yahoo Finance":
-        "https://finance.yahoo.com/quote/" +
-        encodeURIComponent(data.symbol) +
-        "/",
     }[data.source];
     $("source").textContent =
       data.source +
@@ -231,7 +227,7 @@ async function load(symbol, tryName = false) {
   } catch (e) {
     if (id === request) {
       $("company").hidden = true;
-      if (tryName && e.status === 404) return find(true);
+      if (tryName && [404, 502].includes(e.status)) return find(true);
       status(e.message);
       $("landing").hidden = false;
     }
@@ -314,7 +310,7 @@ function draw() {
       ]);
     $("chart-title").textContent = "Price history";
     $("basis").textContent =
-      (current.source !== "Yahoo Finance" && current.return_basis === "total"
+      (current.return_basis === "total"
         ? "Dividend-adjusted history scaled to the latest close. "
         : "Split-adjusted closing prices. ") +
       (rows.at(-1)[0].endsWith("ET") ? "Last point is the latest trade." : "");

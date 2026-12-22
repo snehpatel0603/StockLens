@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from stocklens import accounts
+from stocklens import accounts, feeds
 from stocklens.api import app
 
 CREDS = {"email": "example@example.org", "password": "dummy-test-password"}
@@ -127,14 +127,14 @@ def test_private_feed_requires_verified_server_identity(auth, monkeypatch):
     client, queue, calls = auth
     monkeypatch.setenv("STOCKLENS_ALPACA_USER_ID", "owner-id")
     monkeypatch.setattr(public_data, "search", lambda q: [{"symbol": "OWNER"}])
-    monkeypatch.setattr(yahoo, "search", lambda q: [])
+    monkeypatch.setattr(feeds, "search", lambda q: [])
     monkeypatch.setattr(
         alpaca,
         "market",
         lambda s: (_ for _ in ()).throw(yahoo.ProviderError("Alpaca offline")),
     )
     monkeypatch.setattr(
-        yahoo, "market", lambda s: pytest.fail("Unexpected Yahoo request")
+        feeds, "market", lambda s: pytest.fail("Unexpected public price request")
     )
     path = "/api/search?q=test&user_id=owner-id"
     assert client.get(path).json() == []

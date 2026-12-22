@@ -6,7 +6,7 @@ StockLens estimates a value for one common share from the cash available to comm
 
 Start with **normalized annual free cash flow to common equity per share**, in USD, for the base year. Estimate sustainable cash after interest, taxes, reinvestment and net borrowing. For a conventional US business, a starting point is operating cash flow less capital expenditure, plus net debt issued, less preferred dividends where applicable. Check interest classification, one-off items, working capital swings, maintenance investment and dilution against the filings. Use the same split-adjusted share basis as the last raw close. Model future issuance or repurchases consistently in per-share growth.
 
-Use the latest information publicly available **by the price date**. The calculator cannot verify when a filing was public. It uses the scenario inputs you choose. An optional Yahoo estimate can help you review the starting cash flow. A firm with persistently negative cash flow or a business facing a major restructuring needs a different model.
+Use the latest information publicly available **by the price date**. The calculator cannot verify when a filing was public. It uses the scenario inputs you choose. Supply the starting cash flow from verified filings. A firm with persistently negative cash flow or a business facing a major restructuring needs a different model.
 
 All rates in the API are annual decimal fractions. Use numbers, including 0.10 for 10%. All assumptions must be consistent with nominal USD flows.
 
@@ -55,9 +55,9 @@ The first terminal cash flow is in year N + 1. FCFE already incorporates debt se
 
 The range reflects chosen valuation discounts. It has no calibrated probability of success. To evaluate an entry rule, archive timestamped forecasts and contemporaneous filings, fix the margin choices before testing and compare subsequent total returns with an independent benchmark, including fees, delisted shares and periods with no trades. An ML error score alone cannot validate this separate rule.
 
-## Optional Yahoo Finance starting value
+## Legacy statement parser (offline only)
 
-The on-demand lookup can suggest a per-share cash-flow estimate for the user to review. The parser uses the latest 12-month fiscal period no later than the quote date. All inputs must match on fiscal date and USD reporting currency. The proposal is withheld for an incomplete period, a period more than 548 days old, a stock split on or after that period end, nonpositive underlying free cash flow (including when borrowing makes FCFE positive), or a nonpositive or out-of-bounds estimate.
+The deployed service does not request Yahoo statements or suggest a starting cash flow. The following describes the offline parser tests. The parser uses the latest 12-month fiscal period no later than the quote date. All inputs must match on fiscal date and USD reporting currency. The proposal is withheld for an incomplete period, a period more than 548 days old, a stock split on or after that period end, nonpositive underlying free cash flow (including when borrowing makes FCFE positive), or a nonpositive or out-of-bounds estimate.
 
 ```text
 Estimated FCFE/share =
