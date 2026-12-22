@@ -15,7 +15,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import accounts, alpaca, public_data, research, sessions, valuation, yahoo
+from . import (
+    accounts,
+    alpaca,
+    company,
+    public_data,
+    research,
+    sessions,
+    valuation,
+    yahoo,
+)
 
 ROOT = Path(__file__).parent
 
@@ -169,6 +178,22 @@ def quote(request: Request, symbol: str):
         ):
             change = adjusted / rows[-2][2] - 1
     return {**result, "session_return": change}
+
+
+@routes.get("/api/facts/{symbol}")
+def company_facts(symbol: str):
+    return company.facts(symbol)
+
+
+@routes.get("/api/dashboard/{symbol}")
+def dashboard(request: Request, symbol: str):
+    snapshot = market(request, symbol)
+    return {
+        **research.report(snapshot, dashboard=True),
+        "minutes": alpaca.intraday(snapshot.symbol)
+        if snapshot.source.startswith("Alpaca ")
+        else [],
+    }
 
 
 @routes.get("/api/research/{symbol}")
