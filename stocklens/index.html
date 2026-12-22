@@ -51,12 +51,60 @@
       </div>
     </header>
     <main class="wrap">
+      <article id="accounts" hidden>
+        <div class="line spread">
+          <h2>My watchlist</h2>
+          <small id="account-email"></small>
+        </div>
+        <form id="signin" class="watch-row">
+          <input
+            type="email"
+            id="email"
+            autocomplete="email"
+            required
+            maxlength="254"
+            placeholder="Email"
+            aria-label="Email"
+          />
+          <input
+            type="password"
+            id="password"
+            required
+            maxlength="256"
+            autocomplete="current-password"
+            placeholder="Password"
+            aria-label="Password"
+          />
+          <button value="login">Sign in</button>
+          <button value="signup">Create account</button>
+        </form>
+        <small id="team-notice" hidden
+          >Email signup is in testing and currently limited to project team
+          addresses.</small
+        >
+        <div id="session" hidden>
+          <form id="add-stock" class="watch-row">
+            <input
+              id="watch-code"
+              required
+              pattern="[A-Za-z][A-Za-z0-9.\-]{0,14}"
+              placeholder="Ticker, e.g. MSFT"
+              aria-label="Ticker to save"
+            />
+            <button>Add ticker</button>
+            <button type="button" id="signout">Sign out</button>
+          </form>
+          <div id="saved" class="watch-row"></div>
+        </div>
+        <div role="status" id="account-message"></div>
+      </article>
       <div id="status" role="status" hidden></div>
       <section id="company" hidden>
         <div class="identity">
           <div>
             <div class="line">
               <h1 id="ticker"></h1>
+              <button id="save-stock" hidden>＋ Watch</button>
               <small id="exchange" class="tag"></small>
             </div>
             <div id="name"></div>
@@ -107,8 +155,8 @@
               <p>
                 Return periods use the closest valid close on or before each
                 anniversary, within seven days. Training, simulations and risk
-                use consecutive completed US sessions after the last gap. Providers
-                may revise adjustments.
+                use consecutive completed US sessions after the last gap.
+                Providers may revise adjustments.
               </p>
             </details>
           </article>
