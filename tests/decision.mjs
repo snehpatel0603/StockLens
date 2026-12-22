@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { assess, outcome } from "../stocklens/static/decision.js";
+import { assess, outcome, withNews } from "../stocklens/static/decision.js";
 const now = Date.parse("2026-12-22T16:00:00Z");
 const data = {
   as_of: "2026-12-21",
@@ -36,3 +36,19 @@ assert.equal(outcome({ actual: -1, estimate: -2 }), "Beat");
 assert.equal(outcome({ actual: 1, estimate: null }), "Unknown");
 assert.equal(outcome({ actual: 0, estimate: 0 }), "Met");
 assert.equal(assess(data, facts, 100, now + 864000000).verdict, "Wait");
+const adverse = { available: true, pause: true },
+  quiet = { available: true, pause: false };
+for (const news of [
+  { company: adverse, market: quiet },
+  { company: quiet, market: adverse },
+]) {
+  assert.equal(withNews(signal(), news).verdict, "Wait");
+  assert.deepEqual(withNews(signal(), news).range, signal().range);
+  assert.equal(withNews(signal({ eps: -1 }), news).verdict, "No Buy");
+}
+assert.equal(
+  withNews(signal(), { company: quiet, market: quiet }).verdict,
+  "Buy",
+);
+assert.equal(withNews(signal(), { loading: true }).verdict, "Wait");
+assert.equal(withNews(signal(), {}).verdict, "Buy");

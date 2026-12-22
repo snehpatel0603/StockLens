@@ -1,6 +1,7 @@
 import { watchlist, startLive } from "./watchlist.js";
 import { factsFor, eventDate } from "./facts.js";
-import { assess, outcome } from "./decision.js";
+import { newsPanel } from "./news.js";
+import { assess, outcome, withNews } from "./decision.js";
 import { plot, usd, pct, sign, zone, teal } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -100,7 +101,14 @@ document.addEventListener("click", (e) => {
   if (!$("search").contains(e.target)) choicesOff();
 });
 
+let news;
+const watchNews = newsPanel(api, (result) => {
+  news = result;
+  decision();
+});
 async function load(symbol, tryName = false) {
+  watchNews(null);
+  news = null;
   choicesOff();
   const id = ++request;
   $("landing").hidden = true;
@@ -170,6 +178,10 @@ async function load(symbol, tryName = false) {
     $("return-basis").textContent = pricesOnly
       ? "Price returns exclude dividends"
       : "Adjusted for splits and dividends";
+    if (data.source.startsWith("Alpaca ")) {
+      news = { loading: true };
+      watchNews(data.symbol);
+    }
     facts = null;
     lastTrade = null;
     ticks = (data.minutes || []).map(([t, v]) => [Date.parse(t), v]);
@@ -339,7 +351,14 @@ for (const b of $("ranges").children)
 
 function decision() {
   const price = lastTrade?.price ?? current.last_close;
-  const { verdict, range: zonePrices, reasons } = assess(current, facts, price);
+  const {
+    verdict,
+    range: zonePrices,
+    reasons,
+    impact,
+  } = withNews(assess(current, facts, price), news);
+  $("news-impact").hidden = !impact;
+  $("news-impact").textContent = impact || "";
   const tone =
     verdict === "No Buy" ? "negative" : verdict === "Buy" ? "positive" : "wait";
   $("signal").className = tone;
