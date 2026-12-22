@@ -5,3 +5,4 @@
 !stocklens/index.html
 !stocklens/static/
 !stocklens/static/*
+!stocklens/sentiment.json

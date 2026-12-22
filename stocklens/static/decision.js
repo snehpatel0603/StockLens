@@ -119,3 +119,39 @@ export function assess(data, facts, price, now = Date.now()) {
           : "Buy";
   return { verdict, range, reasons: [...stops, ...cautions, ...positives] };
 }
+
+// Sentiment is a downside check only. Never change the price range.
+export function withNews(base, news) {
+  if (!news) return base;
+  const pauses = [];
+  if (news.company?.available && news.company.pause) pauses.push("company");
+  if (news.market?.available && news.market.pause) pauses.push("market");
+  const partial = !news.company?.available || !news.market?.available;
+  if (news.loading)
+    return {
+      ...base,
+      verdict: base.verdict === "Buy" ? "Wait" : base.verdict,
+      impact: "Checking recent headlines…",
+    };
+  if (!pauses.length)
+    return {
+      ...base,
+      impact: partial
+        ? "News coverage incomplete · No news adjustment."
+        : "No change from news · Financial checks determine the result.",
+    };
+  const reason =
+    "Negative " + pauses.join(" and ") + " news warrants a closer look.";
+  if (base.verdict === "Buy")
+    return {
+      ...base,
+      verdict: "Wait",
+      reasons: [reason, ...base.reasons],
+      impact: "News changed Buy to Wait. Review the headlines below.",
+    };
+  return {
+    ...base,
+    impact:
+      reason + " The financial checks already indicate " + base.verdict + ".",
+  };
+}

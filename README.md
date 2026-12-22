@@ -169,3 +169,9 @@ docker compose ps
 Open http://localhost:8866/ in a current browser. The container listens only on the PC's loopback interface, runs as an unprivileged user with a read-only root filesystem and no host folders, and is limited to 2 CPUs and 2 GiB of RAM. It needs outbound Internet access. It receives no personal Alpaca credentials by default. Database policies protect the hosted data even if a client has the publishable key. This setup shares real accounts and watchlists, so use a separate staging project for destructive experiments. Docker is not a complete security boundary. For public hosting, use a dedicated VM and an authenticated HTTPS ingress with rate limits.
 
 Stop with `docker compose down`. Stopping the PC does not delete hosted watchlists. Hosted free plans may pause for inactivity and data backups are a separate operational responsibility.
+
+## Private news
+
+Sign in with the configured Alpaca owner account and open a stock. The news panel shows timestamped company headlines and a market sample tagged SPY or QQQ. It refreshes every two minutes while the page is visible. It uses the [Alpaca News REST feed](https://docs.alpaca.markets/docs/historical-news-data) and a [compact financial sentiment classifier](MODEL.md#headline-classification) running in the existing Python service. There is no extra API key, background worker, home computer or paid inference dependency.
+
+The dashboard waits for the first news check before displaying Buy. If coverage fails, it labels coverage as incomplete and can still use the available group. If both fail, it shows the financial decision alone. News cannot create a Buy or override No Buy. Access requires news entitlement on the configured Alpaca account. Only the owner can retrieve news. Public sessions retain the original screening rules. Headline results are cached in process for up to two minutes. Free hosting may sleep and provider coverage can be delayed.

@@ -54,3 +54,13 @@ Adjusted prices can be revised. This experiment assumes the imported history is 
 Forecast errors and simulated returns cannot establish executable profits or justify a buy signal. Preserve the data snapshot, as-of date and model version when comparing runs. Changing the snapshot can move the test boundary. Repeatedly tuning against an inspected test period invalidates its use as independent evidence.
 
 Run `python -m pytest -q tests/test_model.py` to check purging, future-price perturbations, benchmark selection, chronological reporting and metric arithmetic.
+
+## Headline classification
+
+The owner dashboard uses a separate English-language sentiment classifier on the server. It labels headlines as bearish, bullish, neutral or unclear (a maximum model score below 0.75). It uses binary word and word-pair features, a minimum training frequency of five documents and multinomial logistic regression. Runtime inference reads rounded JSON coefficients without loading pickled models. No headlines or user records go to an external model provider.
+
+To reproduce the weights, download `sent_train.csv` and `sent_valid.csv` from [zeroshot's Twitter Financial News Sentiment dataset](https://huggingface.co/datasets/zeroshot/twitter-financial-news-sentiment/tree/ccbe24de388e287beb92dd393a335c376b350ac3) (MIT per its dataset card). Run `python -m scripts.train_sentiment /path/to/csv-directory` from the project root with the pinned requirements. The script checks SHA-256, removes empty and duplicate feature sets within each split and excludes validation rows matching any training feature set. Raw datasets are not distributed with StockLens.
+
+Training used 9,274 posts. Of 2,244 held-out posts, 506 were unclear. Bearish precision was 80.4% and recall was 41.6%. Bullish precision was 85.1% and recall was 49.9%. Accuracy counting abstentions as errors was 68.9%. The validation posts differ from live news. Similar stories can span splits and these metrics do not establish forecasting accuracy or investment performance.
+
+The news screen is separate from the historical forecast protocol. It never adds today's news to historical training rows. A 24-hour sample of up to 50 articles per group is filtered by timestamp and ticker. Headlines with at least 75% token-set overlap are grouped by keeping the most recent. Only stories tagged exclusively to the requested group count toward the decision. Two or more bearish headlines exceeding the bullish count in either group move Buy to Wait. No other verdict or price level changes. This heuristic can count multiple reports of one event and has no performance backtest.
