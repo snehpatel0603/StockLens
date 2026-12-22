@@ -66,3 +66,32 @@ def test_partial_outage_and_cache(monkeypatch):
     monkeypatch.setattr(markets, "_refresh", 0)
     monkeypatch.setattr(markets, "_read", lambda code: None)
     assert markets.overview()["quotes"][0]["cached"]
+
+
+def test_snapshot_uses_only_matching_session(monkeypatch):
+    now = datetime(2026, 12, 22, 16, tzinfo=UTC)
+    t = now.timestamp()
+    data = {
+        "time": t - 600,
+        "open": 100,
+        "time|5": t - 300,
+        "open|5": 103,
+        "time[1]|60": t - 7200,
+        "open[1]|60": 90,
+        "close": 101,
+        "change_abs": -2,
+        "last_bar_update_time": t,
+    }
+    first = markets.tradingview(data, 166, now)
+    assert first["values"] == [100, 103, 101]
+    assert first["previous"] == 103
+    monkeypatch.setattr(markets, "_cache", {166: first})
+    data.update(last_bar_update_time=t + 10, close=102)
+    assert markets.tradingview(data, 166, now)["values"] == [100, 103, 101, 102]
+    assert markets.tradingview(data, 166, now + timedelta(days=8)) is None
+
+
+def test_chart_failure_uses_alternate(monkeypatch):
+    monkeypatch.setattr(markets, "_chart", lambda code: None)
+    monkeypatch.setattr(markets, "_snapshot", lambda code: {"source": "TradingView"})
+    assert markets._read(169) == {"source": "TradingView"}
