@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="450" viewBox="0 0 820 450" fill="none">
+  <defs>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse">
+      <path stroke="#a9c9ff" opacity=".13" d="M0 46V0H46"/>
+      <circle r="1.8" fill="#b7caff" opacity=".4"/>
+    </pattern>
+    <linearGradient id="neon"><stop stop-color="#745aff"/><stop offset=".52" stop-color="#be91ff"/><stop offset="1" stop-color="#51feff"/></linearGradient>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#5bd6ff" stop-opacity=".46"/><stop offset=".6" stop-color="#8454fd" stop-opacity=".2"/><stop offset="1" stop-color="#8454fd" stop-opacity="0"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#70faff" stop-opacity=".58"/><stop offset="1" stop-color="#528bff" stop-opacity="0"/></radialGradient>
+    <filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="7"/></filter>
+    <path id="line" d="M0 383L106 336 134 346 162 310 196 318 234 281 251 298 283 258 304 263 346 227 374 240 394 220 438 275 457 254 475 259 497 218 514 223 552 167 572 178 601 143 631 161 692 86"/>
+    <path id="wave" d="M-20 345Q165 216 315 322T595 290T880 243"/>
+    <g id="fan">
+      <use href="#wave"/><use href="#wave" transform="rotate(2 560 340)"/><use href="#wave" transform="rotate(4 560 340)"/><use href="#wave" transform="rotate(6 560 340)"/><use href="#wave" transform="rotate(8 560 340)"/>
+    </g>
+  </defs>
+  <path fill="url(#grid)" d="M0 0H820V450H0Z"/>
+  <circle cx="692" cy="86" r="168" fill="url(#halo)"/>
+  <path d="M692 0V450M0 86H820M346 227V450M552 167V450" stroke="#9ddcff" opacity=".45" stroke-dasharray="4 6"/>
+  <path fill="url(#sky)" d="M0 383L106 336 134 346 162 310 196 318 234 281 251 298 283 258 304 263 346 227 374 240 394 220 438 275 457 254 475 259 497 218 514 223 552 167 572 178 601 143 631 161 692 86V450H0Z"/>
+  <g stroke="url(#neon)" opacity=".4">
+    <use href="#fan"/><use href="#fan" transform="rotate(-10 560 340)"/><use href="#fan" transform="rotate(-20 560 340)"/><use href="#fan" transform="rotate(-30 560 340)"/>
+  </g>
+  <use href="#line" stroke="url(#neon)" stroke-width="13" filter="url(#blur)"/>
+  <use href="#line" stroke="url(#neon)" stroke-linejoin="round" stroke-width="4"/>
+  <g fill="white"><circle cx="346" cy="227" r="5"/><circle cx="552" cy="167" r="5"/><circle cx="692" cy="86" r="8"/></g>
+  <g stroke="#a1faff"><circle cx="692" cy="86" r="17"/><circle cx="692" cy="86" r="34" opacity=".5"/><circle cx="692" cy="86" r="58" opacity=".25"/></g>
+</svg>

@@ -124,3 +124,33 @@ def test_throttle(setup):
     for _ in range(2):
         assert client.get(PATH, auth=AUTH).status_code == 429
     assert len(calls) == 1
+
+
+def test_intraday_trade_is_display_only(setup, monkeypatch):
+    class OpenClock(Clock):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 1, 14, 16, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(alpaca, "datetime", OpenClock)
+    client, _calls, responses = setup
+    responses.extend([page((10, 80), (13, 100)), page((13, 110))])
+    alpaca.market("MSFT")
+    alpaca._trade.cache_clear()
+
+    def trade(req):
+        assert req.url.path == "/v2/stocks/trades/latest"
+        assert req.url.params["feed"] == "iex"
+        return httpx.Response(
+            200, json={"trades": {"MSFT": {"p": 121, "t": "2025-01-14T15:59:00Z"}}}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(trade)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        quote = client.get("/personal/api/quote/MSFT", auth=AUTH).json()
+        assert quote["quote"]["price"] == 121
+        assert quote["session_return"] == pytest.approx(0.1)
+        report = client.get(PATH, auth=AUTH).json()
+        assert report["history"][-1] == ["2025-01-13", 110]
+        assert report["last_close"] == 110
+    alpaca._trade.cache_clear()

@@ -116,6 +116,7 @@ document.addEventListener("click", (e) => {
 async function load(symbol, tryName = false) {
   choicesOff();
   const id = ++request;
+  $("landing").hidden = true;
   scenarioId++;
   $("query").value = symbol;
   $("company").hidden = true;
@@ -138,7 +139,8 @@ async function load(symbol, tryName = false) {
     $("name").textContent = data.name;
     $("price").textContent = usd(data.quote?.price ?? data.last_close);
     $("quote-date").textContent = data.quote
-      ? "Regular market · " +
+      ? (data.quote.source || "Regular market") +
+        " · " +
         new Date(data.quote.time).toLocaleString("en-US", {
           timeZone: "America/New_York",
           month: "short",
@@ -184,7 +186,7 @@ async function load(symbol, tryName = false) {
           data.retry_after +
           " seconds. "
         : "") +
-      (personal
+      (data.source.startsWith("Alpaca")
         ? data.source === "Alpaca IEX"
           ? "Personal · Alpaca IEX only. This close can differ from the consolidated market. "
           : "Personal · Alpaca SIP consolidated daily bars. "
@@ -237,6 +239,7 @@ async function load(symbol, tryName = false) {
       $("company").hidden = true;
       if (tryName && e.status === 404) return find(true);
       status(e.message);
+      $("landing").hidden = false;
     }
   }
 }
@@ -353,7 +356,7 @@ function overview(data) {
           "%;left:" +
           start +
           "%;background:" +
-          (v < 0 ? "#cc664f" : teal) +
+          (v < 0 ? "#ff738c" : teal) +
           '"></i></div><b class="' +
           zone(v) +
           '">' +
@@ -671,7 +674,7 @@ function risk(data) {
     ]) +
     '<div id="fan"></div><div class="legend"><span><i style="background:' +
     teal +
-    '"></i>Median</span><span><i style="background:#8bd5bf"></i>25th–75th</span><span><i style="background:#d5f0e7"></i>5th–95th</span></div><small>Trading sessions elapsed. Scenarios depend on the observed history and cannot capture unprecedented shocks.</small></article>' +
+    '"></i>Median</span><span><i style="background:#4357a0"></i>25th–75th</span><span><i style="background:#26335e"></i>5th–95th</span></div><small>Trading sessions elapsed. Scenarios depend on the observed history and cannot capture unprecedented shocks.</small></article>' +
     "<article><h2>Historical risk</h2><p>" +
     r.observations.toLocaleString() +
     " daily returns since " +
@@ -710,8 +713,8 @@ function risk(data) {
     usd,
     "Simulated wealth by percentile",
     [
-      [0, 4, "#d5f0e7"],
-      [1, 3, "#8bd5bf"],
+      [0, 4, "#26335e"],
+      [1, 3, "#4357a0"],
     ],
   );
 }
@@ -740,8 +743,12 @@ $("risk-form").onsubmit = async (e) => {
 };
 const updateSaved = personal ? () => {} : watchlist(load);
 const initial = new URLSearchParams(location.search).get("symbol");
+$("explore").onclick = () => {
+  $("query").focus();
+  $("query").select();
+};
+document
+  .querySelectorAll("[data-symbol]")
+  .forEach((button) => (button.onclick = () => load(button.dataset.symbol)));
 if (initial) load(initial);
-else
-  status(
-    "Enter a US ticker such as AAPL or a company name, then select Analyze.",
-  );
+else status("");

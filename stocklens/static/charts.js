@@ -1,6 +1,6 @@
 // All series share the same ordered observations. Labels come from ISO dates or session numbers.
-export const teal = "#00785f";
-export const blue = "#4867cf";
+export const teal = "#6fe4d3";
+export const blue = "#a290ff";
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 export const usd = (n) =>
   n == null
@@ -50,7 +50,7 @@ export function plot(
     for (let i = 0; i <= 4; i++) {
       const value = min + ((max - min) * i) / 4;
       content +=
-        '<path stroke="#dde6e5" d="M' +
+        '<path stroke="#293650" d="M' +
         left +
         " " +
         y(value) +
@@ -79,7 +79,7 @@ export function plot(
     }
     if (min < 0 && max > 0)
       content +=
-        '<path stroke="#99aca9" d="M' + left + " " + y(0) + "H" + right + '"/>';
+        '<path stroke="#657394" d="M' + left + " " + y(0) + "H" + right + '"/>';
     for (const [lo, hi, fill] of bands) {
       content +=
         '<polygon fill="' +
@@ -100,7 +100,7 @@ export function plot(
         right +
         "," +
         bottom +
-        '" fill="#1bad8220"/>';
+        '" fill="#6fe4d31c"/>';
     for (const s of series) {
       if (!s.color) continue;
       content +=
@@ -122,11 +122,11 @@ export function plot(
     container.innerHTML =
       '<svg role="img" width="100%" height="' +
       h +
-      '" fill="#526b6c" font-size="11">' +
+      '" fill="#adbad4" font-size="11">' +
       content +
       '<line visibility="hidden" y1="10" y2="' +
       bottom +
-      '" stroke="#50686b" stroke-dasharray="4 4"/></svg><output hidden></output>';
+      '" stroke="#a8b9e2" stroke-dasharray="4 4"/></svg><output hidden></output>';
     const svg = container.querySelector("svg"),
       tip = container.querySelector("output"),
       cursor = svg.querySelector("line");

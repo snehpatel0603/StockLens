@@ -74,6 +74,19 @@ class Credentials(BaseModel):
     password: SecretStr = Field(min_length=1, max_length=256)
 
 
+def is_feed_owner(profile):
+    allowed = os.getenv("STOCKLENS_ALPACA_USER_ID", "").strip()
+    return bool(
+        allowed and profile.get("email_confirmed_at") and profile.get("id") == allowed
+    )
+
+
+def use_alpaca(request):
+    if not os.getenv("STOCKLENS_ALPACA_USER_ID") or not request.cookies.get(COOKIE):
+        return False
+    return is_feed_owner(call("GET", "/auth/v1/user", token=session(request)))
+
+
 @routes.get("/account")
 def account(request: Request):
     if not settings() or not request.cookies.get(COOKIE):
@@ -88,7 +101,11 @@ def account(request: Request):
         if exc.status_code != 401:
             raise
         return {"enabled": True, "email": None}
-    return {"enabled": True, "email": profile.get("email")}
+    return {
+        "enabled": True,
+        "email": profile.get("email"),
+        "alpaca": is_feed_owner(profile),
+    }
 
 
 @routes.post("/account/{action}")

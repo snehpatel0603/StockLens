@@ -4,7 +4,7 @@ import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Thread
 from typing import Annotated
@@ -15,14 +15,17 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import accounts, alpaca, public_data, research, valuation, yahoo
+from . import accounts, alpaca, public_data, research, sessions, valuation, yahoo
 
 ROOT = Path(__file__).parent
 
 
 def check_feed():
     logger = logging.getLogger("uvicorn.error")
-    if len(os.getenv("STOCKLENS_PASSWORD", "").strip()) < 20:
+    if (
+        not os.getenv("STOCKLENS_ALPACA_USER_ID")
+        and len(os.getenv("STOCKLENS_PASSWORD", "").strip()) < 20
+    ):
         logger.warning("Personal feed disabled. Configure a longer STOCKLENS_PASSWORD.")
         return
     try:
@@ -36,7 +39,7 @@ def check_feed():
 
 @asynccontextmanager
 async def lifespan(app):
-    if os.getenv("APCA_API_KEY_ID") or os.getenv("STOCKLENS_PASSWORD"):
+    if os.getenv("STOCKLENS_PASSWORD") or os.getenv("STOCKLENS_ALPACA_USER_ID"):
         Thread(target=check_feed, daemon=True).start()
     yield
 
@@ -108,7 +111,9 @@ async def prevent_storage(request: Request, call_next):
 
 
 def market(request: Request, symbol: str):
-    return alpaca.market(symbol) if request.app is personal else yahoo.market(symbol)
+    if request.app is personal or accounts.use_alpaca(request):
+        return alpaca.with_trade(alpaca.market(symbol))
+    return yahoo.market(symbol)
 
 
 routes = APIRouter()
@@ -124,7 +129,7 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
     """Find USD equity candidates by ticker or company. Confirm the ticker before valuation."""
     if not q.strip():
         raise HTTPException(422, "Enter a ticker or company.")
-    if request.app is personal:
+    if request.app is personal or accounts.use_alpaca(request):
         return public_data.search(q.strip())
     return yahoo.search(q)
 
@@ -132,7 +137,24 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
 @routes.get("/api/quote/{symbol}")
 def quote(request: Request, symbol: str):
     """Latest available close and optional delayed regular-market observation."""
-    return research.quote(market(request, symbol))
+    snapshot = market(request, symbol)
+    result = research.quote(snapshot)
+    rows = snapshot.rows
+    change = None
+    if rows:
+        day, close, adjusted = rows[-1]
+        trade = snapshot.quote
+        if trade and trade["time"].astimezone(yahoo.NY).date() > day:
+            if sessions.latest_close(trade["time"] - timedelta(seconds=1)) == day:
+                change = trade["price"] / close - 1
+        elif (
+            len(rows) >= 2
+            and not sessions.audit([rows[-2][0], day], snapshot.fetched_at)[
+                "missing_count"
+            ]
+        ):
+            change = adjusted / rows[-2][2] - 1
+    return {**result, "session_return": change}
 
 
 @routes.get("/api/research/{symbol}")
@@ -168,9 +190,13 @@ def value(
 
 @app.middleware("http")
 async def account_privacy(request: Request, call_next):
-    if not request.url.path.startswith(("/api/account", "/api/watchlist")):
+    if not request.url.path.startswith("/api/"):
         return await call_next(request)
-    if request.method != "GET" and request.headers.get("x-stocklens") != "1":
+    if (
+        request.url.path.startswith(("/api/account", "/api/watchlist"))
+        and request.method != "GET"
+        and request.headers.get("x-stocklens") != "1"
+    ):
         return JSONResponse(
             {"detail": "Use the StockLens application."}, status_code=403
         )

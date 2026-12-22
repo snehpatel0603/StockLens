@@ -1,6 +1,7 @@
 """Personal, read-only daily data. No account, order or trading requests."""
 
 import os
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import lru_cache
 from threading import Lock
@@ -34,10 +35,7 @@ def _bars(code, start, end, feed, adjustment):
         "sort": "asc",
         "limit": 10000,
     }
-    headers = {
-        "APCA-API-KEY-ID": os.environ["APCA_API_KEY_ID"].strip(),
-        "APCA-API-SECRET-KEY": os.environ["APCA_API_SECRET_KEY"].strip(),
-    }
+    headers = _headers()
     rows = []
     # Eleven years of daily bars fit in one page, allow smaller upstream pages.
     for _ in range(10):
@@ -149,3 +147,49 @@ def _snapshot(symbol, bucket):
         0,
         source="Alpaca " + feed.upper(),
     )
+
+
+def _headers():
+    return {
+        "APCA-API-KEY-ID": os.environ["APCA_API_KEY_ID"].strip(),
+        "APCA-API-SECRET-KEY": os.environ["APCA_API_SECRET_KEY"].strip(),
+    }
+
+
+def with_trade(snapshot):
+    """Use the latest regular-session IEX print only for display."""
+    now = datetime.now(UTC)
+    local = now.astimezone(yahoo.NY)
+    if local.time() < time(9, 30) or sessions.latest_close(now) >= local.date():
+        return snapshot
+    if sessions.latest_close(now + timedelta(hours=12)) != local.date():
+        return snapshot
+    trade = _trade(snapshot.symbol.replace("-", "."), int(monotonic() // 60))
+    if trade and trade["time"].astimezone(yahoo.NY).date() == local.date():
+        return replace(snapshot, quote=trade)
+    return snapshot
+
+
+@lru_cache(maxsize=64)
+def _trade(code, minute):
+    try:
+        response = yahoo.HTTP.get(
+            "https://data.alpaca.markets/v2/stocks/trades/latest",
+            params={"symbols": code, "feed": "iex"},
+            headers=_headers(),
+            follow_redirects=False,
+            timeout=4,
+        )
+        response.raise_for_status()
+        trade = response.json()["trades"][code]
+        stamp = datetime.fromisoformat(trade["t"])
+        if (
+            stamp.tzinfo
+            and stamp <= datetime.now(UTC)
+            and stamp.astimezone(yahoo.NY).time() >= time(9, 30)
+            and yahoo._positive(trade["p"])
+        ):
+            return {"price": trade["p"], "time": stamp, "source": "Alpaca IEX"}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
+        pass
+    return None
