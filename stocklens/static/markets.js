@@ -15,14 +15,20 @@ const clock = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
 });
 
-function spark(values, previous, index) {
+function spark(values, previous, index, times) {
   const min = Math.min(previous, ...values),
     max = Math.max(previous, ...values);
   const y = (v) => (max === min ? 19 : 34 - (30 * (v - min)) / (max - min));
   const points = values
     .map(
       (v, i) =>
-        (3 + (194 * i) / (values.length - 1)).toFixed(2) +
+        (
+          3 +
+          194 *
+            (times
+              ? (times[i] - times[0]) / (times.at(-1) - times[0])
+              : i / (values.length - 1))
+        ).toFixed(2) +
         "," +
         y(v).toFixed(2),
     )
@@ -69,10 +75,11 @@ function card(q, index) {
       ((100 * delta) / q.previous).toFixed(2) +
       "%)"
     : "Change unavailable";
-  box.title = q.previous ? "Previous close " + fmt(q.previous) : q.name;
+  box.title =
+    q.source + (q.previous ? " · Previous close " + fmt(q.previous) : "");
   box.append(
     q.values.length > 1
-      ? spark(q.values, q.previous ?? q.values[0], index)
+      ? spark(q.values, q.previous ?? q.values[0], index, q.times)
       : element("small", "First observation"),
     element("strong", fmt(price)),
     element(
@@ -125,6 +132,10 @@ async function refresh() {
     if (!response.ok) throw Error();
     snapshot = await response.json();
     received = performance.now();
+    document.querySelector(".market-head small").textContent = [
+      ...new Set(snapshot.quotes.filter((q) => q.values).map((q) => q.source)),
+      "May be delayed",
+    ].join(" · ");
     countdown();
     const scroll = cards.scrollLeft;
     cards.replaceChildren(...snapshot.quotes.map(card));
