@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from stocklens import model, store, yahoo
+from stocklens import feeds, model, store, yahoo
 from stocklens.api import app
 from stocklens.ingest import sample
 from stocklens.research import annualized
@@ -24,7 +24,7 @@ def test_local_fixture_is_never_used_by_online_research(client, monkeypatch):
     def offline(*args):
         raise yahoo.ProviderError("Provider unavailable")
 
-    monkeypatch.setattr(yahoo, "market", offline)
+    monkeypatch.setattr(feeds, "market", offline)
     assert client.get("/api/research/TEST").status_code == 502
     assert client.get("/").status_code == 200
 

@@ -48,15 +48,15 @@ The historical replay enters at the next close, holds for 21 sessions, skips ove
 
 ### Reading the results
 
-- The closing price chart measures price change. Annualized returns use Yahoo adjusted closes including the provider's split and dividend adjustments. Each starting observation must fall on or within seven days before its anniversary. Compounding uses actual elapsed days divided by 365.2425. Missing tenors stay blank.
+- The closing price chart measures price change. Annualized returns follow the displayed provider's dividend treatment. Each starting observation must fall on or within seven days before its anniversary. Compounding uses actual elapsed days divided by 365.2425. Missing tenors stay blank.
 - The model predicts a 21-session return using the report’s stated dividend treatment. Model selection, error calibration and final testing use separate time periods. A zero-return forecast can win validation. Compare the selected model with zero on the final test even when the chart shows a large forecast.
 - The trading simulation executes at the next close after a signal and charges 0.10% per change of position. Delayed execution shifts its return window by one session. It compares with buy and hold on matched dates.
-- The starting DCF scenario assumes 5% annual cash flow growth for five years, a 10% cost of equity and 2% terminal growth. Entry prices apply 15–30% discounts. These are editable examples. Only the proposed starting cash flow comes from company data. Verify its sustainability and per-share basis. Growth, discount rates and margins are assumptions. The signal backtest does not validate these prices.
+- The starting DCF scenario assumes 5% annual cash flow growth for five years, a 10% cost of equity and 2% terminal growth. Entry prices apply 15–30% discounts. These are editable examples. Supply your own verified starting cash flow. Verify its sustainability and per-share basis. Growth, discount rates and margins are assumptions. The signal backtest does not validate these prices.
 - The risk lab starts with $10,000 and samples blocks of historical returns. Its loss frequency describes the simulated paths. It cannot assign a reliable probability to future losses.
 
 ## Automatic failover
 
-Yahoo Finance is primary. On throttling or upstream failure, StockLens tries [Tiingo](https://www.tiingo.com/account/api/token) then [EODHD](https://eodhd.com/register) when configured. Add either or both as **server environment variables** (Render → Environment), then restart the service.
+Public research uses Nasdaq and Finviz without a key. StockLens first tries [Tiingo](https://www.tiingo.com/account/api/token) then [EODHD](https://eodhd.com/register) when configured. Add either or both as **server environment variables** (Render → Environment), then restart the service.
 
 | Variable | Purpose |
 | --- | --- |
@@ -65,25 +65,22 @@ Yahoo Finance is primary. On throttling or upstream failure, StockLens tries [Ti
 
 No .env file is loaded automatically. Keep keys out of Git and the browser. History coverage, quotas and redistribution rights depend on your plan. AAPL, AMZN and TSLA can use [EODHD’s public demo token](https://eodhd.com/financial-apis/api-for-historical-data-and-volumes/). If no configured provider delivers usable data, StockLens searches the [SEC listing directory](https://www.sec.gov/files/company_tickers_exchange.json) and fetches [Nasdaq](https://www.nasdaq.com/market-activity/stocks) daily stock history without a key. If the SEC directory is unavailable, StockLens checks [Nasdaq Trader](https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt) for equity listings. The directory is cached in memory for six hours. Ticker requests can still work when the directory is offline. These endpoints can also change, throttle or be unavailable from some hosting networks.
 
-Nasdaq history can lag by a session and is limited to about ten years. The app displays the actual closing date, warns about missing sessions and rejects data more than three sessions behind. Nasdaq reports use split-adjusted **price returns** throughout, excluding dividends from annualized returns, forecasts, backtests, simulations and risk. The API identifies this with `return_basis: "price"`. Yahoo, Tiingo and EODHD use dividend-adjusted returns (`"total"`).
+Nasdaq history can lag by a session and is limited to about ten years. The app displays the actual closing date, warns about missing sessions and rejects data more than three sessions behind. Nasdaq reports use split-adjusted **price returns** throughout, excluding dividends from annualized returns, forecasts, backtests, simulations and risk. The API identifies this with `return_basis: "price"`. Tiingo and EODHD use dividend-adjusted returns (`"total"`).
 
 When a hosting network receives a 403 for a keyless feed, StockLens pauses that source for 15 minutes. Company search and history use separate sources, so a successful search does not guarantee that a report is available. For broader coverage during hosted outages, configure a server-side Tiingo or EODHD credential with suitable data rights. Check service logs for the provider name and HTTP status. Verify the deployed service tracks the release branch and test `/api/research/MSFT` after deployment.
 
 Enter uppercase tickers directly to skip name search. Signed-in watchlists request prices automatically. Search does not fetch prices as you type.
 
-Fallback reports use one end-of-day feed for the entire period. For Tiingo and EODHD the chart rebases adjusted prices to the final close to avoid plotting raw splits. Automatic DCF is disabled on backup data without verified split information. Manual scenarios remain available. The app returns to Yahoo on the next request after the chart cache and cooldown expire. Caches and cooldowns are per process.
+Public reports use one end-of-day feed for the entire period. For Tiingo and EODHD the chart rebases adjusted prices to the final close to avoid plotting raw splits. Automatic DCF is disabled on backup data without verified split information. Manual scenarios remain available. Caches and cooldowns are per process.
 
 ## Data flow
 
 ```mermaid
 flowchart LR
     Browser --> API[FastAPI]
-    API --> Search[Yahoo symbol search]
-    API --> Prices[Yahoo daily history and quote]
-    Search -. outage .-> Names[Tiingo, EODHD or SEC]
-    Prices -. outage .-> Backup[Tiingo, EODHD, Nasdaq or Finviz]
-    Backup --> Check
-    API --> Reports[Yahoo annual statements]
+    API --> Search[Tiingo, EODHD, SEC or Nasdaq Trader]
+    API --> Prices[Tiingo, EODHD, Nasdaq or Finviz]
+    API --> Reports[Manual cash flow assumptions]
     Prices --> Check[US calendar and corporate action checks]
     Check --> Gap[Consecutive completed sessions]
     Check --> Returns[Calendar returns]
@@ -93,11 +90,11 @@ flowchart LR
     Check --> DCF
 ```
 
-- The adapter requests about 11 years of daily prices for USD equities on supported US exchanges. An NYSE session calendar approximates US listings, including early closes. Partial sessions are excluded. Invalid price pairs are skipped and counted. Duplicate dates and off-calendar dates fail closed. Gaps trim model and risk inputs to the newest consecutive run. No prices are forward filled.
+- History providers supply up to about 11 years of daily prices for USD equities on supported US exchanges. An NYSE session calendar approximates US listings, including early closes. Partial sessions are excluded. Invalid price pairs invalidate a public series. Duplicate dates and off-calendar dates fail closed. Gaps trim model and risk inputs to the newest consecutive run. No prices are forward filled.
 - A first-day listing can show a quote while awaiting its first close. Fewer than 253 consecutive closes suppress annualized risk statistics and simulation. Fewer than 504 suppress model fitting. A short post-IPO record never gets extended with another company's history.
-- Annual statements use a common fiscal date. Unreconciled, stale, nonpositive, incomplete or split-ambiguous data can disable the automatic DCF. Missing statements leave price research available. No current fundamentals enter past model features.
-- Bounded in-process caches reuse searches for up to 30 minutes, chart responses for five minutes and annual statements for up to six hours. On HTTP 429, each affected service pauses for Yahoo’s Retry-After interval (default 120 seconds). A previously successful same-symbol chart less than an hour old may be shown with its original timestamp and a rate-limit notice. No market requests run on an empty landing page or while typing. On fresh chart retrieval, any revised adjusted price or trading date invalidates the corresponding model fit. The report includes a SHA-256 fingerprint of its daily bars. Nothing needs seeding. Legacy CSV and fixture utilities are isolated from the API.
-- Searches and symbols go to Yahoo Finance and may go to fallback providers. Unofficial endpoints can change, rate-limit or refuse requests. Without a usable cached chart a price outage returns an explicit error. The application never silently substitutes sample prices. Check [Yahoo's terms](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) and data rights before use or redistribution. This build is intended for personal research. Public deployment needs a Python service and appropriate market-data rights.
+- The public service makes no Yahoo Finance requests. The legacy adapter remains for offline tests and shared data types. Public reports require manual DCF inputs. No current fundamentals enter past model features.
+- Bounded in-process caches reuse successful searches for up to 30 minutes and charts for five minutes. A failed refresh can show a previously successful chart less than an hour old with its original timestamp and a warning. On fresh chart retrieval, any revised adjusted price or trading date invalidates the corresponding model fit. The report includes a SHA-256 fingerprint of its daily bars. Nothing needs seeding. Legacy CSV and fixture utilities are isolated from the API.
+- Searches and symbols go to the providers listed above. Unofficial endpoints can change, rate-limit or refuse requests. Without a usable cached chart a price outage returns an explicit error. The application never silently substitutes sample prices. Check provider terms and data rights before use or redistribution. This build is intended for personal research. Public deployment needs a Python service and appropriate market-data rights.
 
 ## API and development
 
@@ -123,7 +120,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Tests use generated inputs and mocked Yahoo responses. They cover price revisions, look-ahead checks, calendar gaps, first-day listings, valuation arithmetic, delayed trading, fees and deterministic risk calculations. Real Yahoo calls are kept out of CI.
+Tests use generated inputs and mocked provider responses. They cover price revisions, look-ahead checks, calendar gaps, first-day listings, valuation arithmetic, delayed trading, fees and deterministic risk calculations. Live provider calls are kept out of CI.
 
 Research results are historical and assumption-dependent. Adjusted prices and financial statements can be revised. The provider does not supply point-in-time vintages here. A single-symbol study does not represent a survivorship-bias-free investment universe.
 
@@ -174,7 +171,7 @@ Stop with `docker compose down`. Stopping the PC does not delete hosted watchlis
 
 Signed-out visitors can search US stocks and read the dashboard without a watchlist. When the other history feeds fail, StockLens reads the daily chart from the same Finviz page used for earnings. This fallback typically covers about two years. It labels delayed quotes separately, waits 20 minutes after the scheduled close before including a daily bar, and reports price returns excluding dividends. Missing years remain unavailable. Review provider display and redistribution terms before public distribution.
 
-The public dashboard checks Nasdaq RSS for ticker and SPY headlines every ten minutes while visible. The classifier runs on the server and never supplies prices. Guest news has its own cache and does not use private credentials. Public research routes share a 120-request per minute budget per client address per worker.
+The public dashboard checks Nasdaq RSS for ticker and SPY headlines every ten minutes while visible. If RSS fails, Finviz supplies related news. Only headlines naming the ticker, company or S&P 500 in the market sample can affect the screen. The classifier runs on the server and never supplies prices. Guest news has its own cache and does not use private credentials. Public research routes share a 120-request per minute budget per client address per worker.
 
 Sign in with the configured Alpaca owner account and open a stock. The news panel shows timestamped company headlines and a market sample tagged SPY or QQQ. It refreshes every two minutes while the page is visible. It uses the [Alpaca News REST feed](https://docs.alpaca.markets/docs/historical-news-data) and a [compact financial sentiment classifier](MODEL.md#headline-classification) running in the existing Python service. There is no extra API key, background worker, home computer or paid inference dependency.
 

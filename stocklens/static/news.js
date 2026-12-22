@@ -91,7 +91,13 @@ export function newsPanel(api, onUpdate) {
     }
     if (id !== version) return;
     el("news-time").textContent = result.company
-      ? (syndicated ? "Nasdaq RSS" : "Alpaca") +
+      ? (syndicated
+          ? [
+              ...new Set(
+                [result.company.feed, result.market?.feed].filter(Boolean),
+              ),
+            ].join(" / ") || "Public news"
+          : "Alpaca") +
         " · Checked " +
         clock(result.company.checked)
       : "Update unavailable";

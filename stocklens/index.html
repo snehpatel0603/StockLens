@@ -392,16 +392,17 @@
                     A small AI model reads headlines from the last 24 hours. Two
                     or more negative headlines can pause a Buy when they
                     outnumber positive ones for the stock or the market sample
-                    (SPY on Nasdaq RSS, SPY and QQQ on Alpaca). Stories tagged
-                    with unrelated tickers are shown for context only. Similar
-                    headlines are filtered, but different stories can describe
-                    one event.
+                    (SPY on public feeds, SPY and QQQ on Alpaca). Stories tagged
+                    with unrelated tickers are shown for context only. On
+                    Finviz, only headlines mentioning the ticker, company name
+                    or market index can affect the result. Similar headlines are
+                    filtered, but different stories can describe one event.
                   </p>
                   <p>
                     The model learned from financial posts. It can miss nuance
                     and misread news. Positive headlines cannot override a
                     failed financial check. The buying range stays based on past
-                    prices. While visible, this report checks Nasdaq RSS every
+                    prices. While visible, this report checks public feeds every
                     ten minutes or Alpaca every two minutes. Feed delays are
                     possible.
                   </p>
@@ -460,7 +461,7 @@
         <span>StockLens · Research only. Estimates can be wrong.</span
         ><a
           id="provider"
-          href="https://finance.yahoo.com/"
+          href="https://finviz.com/"
           target="_blank"
           rel="noopener noreferrer"
           >Market data</a

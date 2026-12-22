@@ -1,8 +1,10 @@
-"""Credential-free Nasdaq syndication, isolated from personal news and its cache."""
+"""Credential-free public headlines, isolated from personal news and its cache."""
 
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
+from html import unescape
 from threading import BoundedSemaphore, Lock
 from time import monotonic
 from xml.etree import ElementTree
@@ -39,6 +41,71 @@ def records(xml):
         }
 
 
+def page_records(page, code, now):
+    table = re.search(r'id="news-table"[^>]*data-ticker="([^"]+)"', page)
+    if not table or table[1].replace("-", ".") != code:
+        raise ValueError
+    name = re.search(r"<title>[^<]+? - ([^<]+?) Stock Price", page)
+    company = (
+        re.sub(
+            r" (Inc|Corp|Ltd|PLC|Co|Corporation)\.?$",
+            "",
+            unescape(name[1]),
+            flags=re.IGNORECASE,
+        )
+        if name
+        else ""
+    )
+    day = None
+    body = page[table.end() :].split("</table>", 1)[0]
+    for row in body.split("data-news-row")[1:51]:
+        date_cell = re.search(r"<td[^>]*>\s*([^<]+?)\s*</td>", row)
+        if not date_cell:
+            day = None
+            continue
+        try:
+            parts = date_cell[1].split()
+            if len(parts) > 1:
+                day = (
+                    now.astimezone(yahoo.NY).date()
+                    if parts[0] == "Today"
+                    else datetime.strptime(parts[0], "%b-%d-%y").date()
+                )
+            if day is None:
+                continue
+            stamp = datetime.combine(
+                day, datetime.strptime(parts[-1], "%I:%M%p").time(), yahoo.NY
+            )
+        except (ValueError, IndexError):
+            day = None
+            continue
+        story = re.search(r'class="tab-link-news" href="([^"]+)"[^>]*>([^<]+)</a>', row)
+        if not story:
+            continue
+        headline = unescape(story[2]).strip()
+        # The page groups related stories without supplying exclusive tags.
+        # Require an explicit mention for the decision, otherwise context only.
+        focused = (
+            len(code) >= 3
+            and re.search(r"\b" + re.escape(code) + r"\b", headline)
+            or len(company) >= 5
+            and re.search(r"\b" + re.escape(company) + r"\b", headline, re.IGNORECASE)
+            or code == "SPY"
+            and re.search(r"\bS&P 500\b", headline, re.IGNORECASE)
+        )
+        url = unescape(story[1])
+        if url.startswith("/news/"):
+            url = "https://finviz.com" + url
+        publisher = re.search(r"<span>\(([^<]+)\)</span>", row)
+        yield {
+            "created_at": stamp.isoformat(),
+            "headline": headline,
+            "url": url,
+            "source": unescape(publisher[1]) if publisher else "Finviz",
+            "symbols": [code] if focused else [code, "context"],
+        }
+
+
 @lru_cache(maxsize=96)
 def _feed(code, bucket):
     now = datetime.now(UTC)
@@ -47,8 +114,14 @@ def _feed(code, bucket):
             "Nasdaq RSS", "https://www.nasdaq.com/feed/rssoutbound", {"symbol": code}
         )
         result = news.analyze(records(xml or ""), (code,), now)
-        return {"checked": now, "available": True, **result}
+        return {"feed": "Nasdaq RSS", "checked": now, "available": True, **result}
     except (ValueError, ElementTree.ParseError):
+        pass
+    try:
+        page = public_data.stock_page(code)
+        result = news.analyze(page_records(page, code, now), (code,), now)
+        return {"feed": "Finviz", "checked": now, "available": True, **result}
+    except ValueError:
         return {"checked": now, "available": False, "items": [], "pause": False}
 
 

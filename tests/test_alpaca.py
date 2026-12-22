@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from stocklens import alpaca, public_data, yahoo
+from stocklens import alpaca, feeds, public_data, yahoo
 from stocklens.api import app, check_feed
 
 AUTH = ("owner", "test-personal-password-42")
@@ -85,7 +85,7 @@ def test_protected_and_separate(setup, monkeypatch):
     def unavailable(symbol):
         raise yahoo.ProviderError("public offline")
 
-    monkeypatch.setattr(yahoo, "market", unavailable)
+    monkeypatch.setattr(feeds, "market", unavailable)
     assert client.get("/api/research/MSFT", auth=AUTH).status_code == 502
     assert client.get(PATH).status_code == 401
 

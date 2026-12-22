@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from stocklens import public_data, research, yahoo
+from stocklens import api, feeds, public_data, research, yahoo
 from stocklens.api import app
 
 NOW = datetime(2025, 1, 14, 17, tzinfo=UTC)  # midday in New York
@@ -58,6 +58,9 @@ def as_chart(item):
 
 @pytest.fixture
 def upstream(monkeypatch):
+    # Exercise the legacy adapter contract explicitly, independent of the web default.
+    monkeypatch.setattr(api, "public_provider", yahoo)
+
     # A queue makes an unexpected second fetch or fallback fail immediately.
     monkeypatch.delenv("TIINGO_API_KEY", raising=False)
     monkeypatch.delenv("EODHD_API_TOKEN", raising=False)
@@ -612,9 +615,15 @@ def test_host_denial_cools_down_only_the_rejected_feed(upstream, monkeypatch):
         assert calls.count("api.nasdaq.com") == 2
 
 
-def test_guest_dashboard_without_yahoo_or_nasdaq(upstream, monkeypatch):
+def test_guest_dashboard_without_yahoo_or_nasdaq(monkeypatch):
     import json
 
+    monkeypatch.delenv("TIINGO_API_KEY", raising=False)
+    monkeypatch.delenv("EODHD_API_TOKEN", raising=False)
+    monkeypatch.setattr(feeds, "datetime", FrozenClock)
+    monkeypatch.setattr(feeds, "_recent", feeds.OrderedDict())
+    monkeypatch.setattr(public_data, "_until", {})
+    public_data._stock_page.cache_clear()
     calls = []
 
     def handle(req):
@@ -631,17 +640,19 @@ def test_guest_dashboard_without_yahoo_or_nasdaq(upstream, monkeypatch):
                 "lastDate": 20250114,
             }
             return httpx.Response(200, text="var data = " + json.dumps(chart) + ";")
-        return httpx.Response(429 if "yahoo" in req.url.host else 403)
+        assert req.url.host == "api.nasdaq.com"
+        return httpx.Response(403)
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         monkeypatch.setattr(yahoo, "HTTP", http)
-        client = upstream[0]
+        client = TestClient(app)
         result = client.get("/api/dashboard/MSFT").json()
         assert result["source"] == "Finviz" and result["return_basis"] == "price"
         assert result["history"] == [["2025-01-10", 95], ["2025-01-13", 100]]
         assert result["quote"]["price"] == 102 and result["minutes"] == []
         assert client.get("/api/quote/MSFT").status_code == 200
-        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com", "finviz.com"]
+        assert calls == ["api.nasdaq.com", "finviz.com"]
+    public_data._stock_page.cache_clear()
 
 
 @pytest.mark.parametrize(
