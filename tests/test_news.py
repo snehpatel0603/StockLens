@@ -87,3 +87,39 @@ def test_personal_news(monkeypatch):
             assert "secret" not in res.text
         assert len(calls) == 2
     news._get.cache_clear()
+
+
+def test_syndicated_news_is_separate_and_cached(monkeypatch):
+    from email.utils import format_datetime
+
+    from stocklens import public_news
+
+    calls = []
+
+    def handle(req):
+        assert req.url.host == "www.nasdaq.com"
+        assert "APCA-API-KEY-ID" not in req.headers
+        calls.append(req.url.params["symbol"])
+        if calls[-1] == "SPY":
+            return httpx.Response(200, text="<!DOCTYPE rss><rss/>")
+        stamp = format_datetime(datetime.now(UTC) - timedelta(minutes=10))
+        return httpx.Response(
+            200,
+            text=f"""<rss xmlns:n="http://nasdaq.com/reference/feeds/1.0"><channel>
+        <item><title>Company profit drops</title><pubDate>{stamp}</pubDate>
+        <n:tickers>MSFT,MSFT</n:tickers><link>javascript:alert(1)</link></item>
+        <item><title>Unrelated item</title><pubDate>{stamp}</pubDate><n:tickers>OTHER</n:tickers></item>
+        </channel></rss>""",
+        )
+
+    public_news._feed.cache_clear()
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        client = TestClient(app)
+        for _ in range(2):
+            result = client.get("/api/public-news/msft").json()
+            assert not result["market"]["available"]
+            (item,) = result["company"]["items"]
+            assert item["focused"] and item["link"] is None
+        assert calls == ["SPY", "MSFT"]
+    public_news._feed.cache_clear()

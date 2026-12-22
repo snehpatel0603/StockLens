@@ -75,6 +75,7 @@ function renderGroup(label, feed) {
 export function newsPanel(api, onUpdate) {
   let timer,
     active,
+    syndicated,
     version = 0;
   async function check() {
     clearTimeout(timer);
@@ -82,25 +83,33 @@ export function newsPanel(api, onUpdate) {
     const id = ++version;
     let result;
     try {
-      result = await api("news/" + encodeURIComponent(active));
+      result = await api(
+        (syndicated ? "public-news/" : "news/") + encodeURIComponent(active),
+      );
     } catch {
       result = {};
     }
     if (id !== version) return;
     el("news-time").textContent = result.company
-      ? "Checked " + clock(result.company.checked)
+      ? (syndicated ? "Nasdaq RSS" : "Alpaca") +
+        " · Checked " +
+        clock(result.company.checked)
       : "Update unavailable";
     el("news-lists").replaceChildren(
       renderGroup(active, result.company),
-      renderGroup("Market · SPY & QQQ", result.market),
+      renderGroup(
+        syndicated ? "Market · SPY" : "Market · SPY & QQQ",
+        result.market,
+      ),
     );
     onUpdate(result);
-    timer = setTimeout(check, 120000);
+    timer = setTimeout(check, syndicated ? 600000 : 120000);
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) check();
   });
-  return (symbol) => {
+  return (symbol, usePublicFeed = false) => {
+    syndicated = usePublicFeed;
     active = symbol;
     version++;
     clearTimeout(timer);

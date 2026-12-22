@@ -389,19 +389,21 @@
                 <details>
                   <summary>How news affects the decision</summary>
                   <p>
-                    A small AI model reads headlines tagged by Alpaca over the
-                    last 24 hours. Two or more negative headlines can pause a
-                    Buy when they outnumber positive ones for the stock or the
-                    SPY and QQQ market sample. Stories tagged with unrelated
-                    tickers are shown for context only. Similar headlines are
-                    filtered, but different stories can describe one event.
+                    A small AI model reads headlines from the last 24 hours. Two
+                    or more negative headlines can pause a Buy when they
+                    outnumber positive ones for the stock or the market sample
+                    (SPY on Nasdaq RSS, SPY and QQQ on Alpaca). Stories tagged
+                    with unrelated tickers are shown for context only. Similar
+                    headlines are filtered, but different stories can describe
+                    one event.
                   </p>
                   <p>
                     The model learned from financial posts. It can miss nuance
                     and misread news. Positive headlines cannot override a
                     failed financial check. The buying range stays based on past
-                    prices. Updates run every two minutes while this report is
-                    visible. Feed delays are possible.
+                    prices. While visible, this report checks Nasdaq RSS every
+                    ten minutes or Alpaca every two minutes. Feed delays are
+                    possible.
                   </p>
                 </details>
               </article>

@@ -142,4 +142,4 @@ def market(symbol, now):
             )
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-    return public_data.market(symbol, now)
+    return public_data.market(symbol, now) or public_data.delayed_market(symbol, now)

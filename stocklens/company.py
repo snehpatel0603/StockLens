@@ -10,7 +10,7 @@ from time import monotonic
 
 import httpx
 
-from . import yahoo
+from . import public_data, yahoo
 
 _slots = BoundedSemaphore(3)
 
@@ -161,9 +161,7 @@ def _facts(symbol, today, bucket):
     except _ERRORS:
         pass
     try:
-        backup, rows = finviz(
-            fetch(f"https://finviz.com/stock?t={symbol}"), symbol, today
-        )
+        backup, rows = finviz(public_data.stock_page(symbol), symbol, today)
         info = info or backup
         if rows:
             via = "Finviz"
