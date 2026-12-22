@@ -47,239 +47,450 @@
           <button>Analyze</button>
           <div id="choices" hidden></div>
         </form>
-        <a class="api" href="/docs">API docs</a>
+        <div id="accounts" hidden>
+          <button id="login-button">
+            Sign in
+            <span
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                aria-hidden="true"
+              >
+                <path d="M3 13L13 3M4 3H13V12" /></svg
+            ></span>
+          </button>
+          <details id="profile" hidden>
+            <summary>
+              <span id="avatar"></span><span id="handle"></span>
+            </summary>
+            <div class="dropdown">
+              <small>Signed in as</small><strong id="account-email"></strong
+              ><small id="account-feed"></small
+              ><button id="signout">Sign out</button>
+            </div>
+          </details>
+        </div>
       </div>
     </header>
-    <main class="wrap">
-      <article id="accounts" hidden>
-        <div class="line spread">
-          <h2>My watchlist</h2>
-          <small id="account-email"></small>
-        </div>
-        <form id="signin" class="watch-row">
-          <input
+    <dialog id="auth" aria-labelledby="auth-title">
+      <button id="dismiss" aria-label="Close sign in">×</button>
+      <img src="/static/icon.svg" width="44" alt="" />
+      <h2 id="auth-title">Sign in to StockLens</h2>
+      <p>Track your stocks across devices.</p>
+      <form id="signin">
+        <label
+          >Email<input
             type="email"
             id="email"
             autocomplete="email"
             required
             maxlength="254"
-            placeholder="Email"
-            aria-label="Email"
-          />
-          <input
+            placeholder="you@example.com"
+        /></label>
+        <label
+          >Password<input
             type="password"
             id="password"
             required
             maxlength="256"
             autocomplete="current-password"
-            placeholder="Password"
-            aria-label="Password"
-          />
-          <button value="login">Sign in</button>
-          <button value="signup">Create account</button>
-        </form>
-        <small id="team-notice" hidden
-          >Email signup is in testing and currently limited to project team
-          addresses.</small
-        >
-        <div id="session" hidden>
-          <form id="add-stock" class="watch-row">
+            placeholder="Your password"
+        /></label>
+        <button value="login">Sign in</button
+        ><button value="signup">Create account</button>
+      </form>
+      <small id="team-notice" hidden
+        >Email signup is currently limited to project team addresses.</small
+      >
+      <div role="status" id="auth-message"></div>
+    </dialog>
+    <main class="wrap">
+      <div id="account-message" role="status"></div>
+      <div class="workspace">
+        <aside id="session" hidden>
+          <div class="line spread">
+            <h2>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                width="19"
+              >
+                <path d="M6 3h12v18l-6-4-6 4Z" />
+              </svg>
+              Watchlist <small id="count"></small>
+            </h2>
+            <button
+              id="refresh"
+              aria-label="Refresh prices"
+              title="Refresh prices"
+            >
+              ↻
+            </button>
+          </div>
+          <form id="add-stock">
             <input
               id="watch-code"
               required
               pattern="[A-Za-z][A-Za-z0-9.\-]{0,14}"
-              placeholder="Ticker, e.g. MSFT"
+              placeholder="Add a ticker"
               aria-label="Ticker to save"
+              maxlength="15"
             />
-            <button>Add ticker</button>
-            <button type="button" id="signout">Sign out</button>
+            <button aria-label="Add ticker">+</button>
           </form>
-          <div id="saved" class="watch-row"></div>
-        </div>
-        <div role="status" id="account-message"></div>
-      </article>
-      <div id="status" role="status" hidden></div>
-      <section id="company" hidden>
-        <div class="identity">
-          <div>
-            <div class="line">
-              <h1 id="ticker"></h1>
-              <button id="save-stock" hidden>＋ Watch</button>
-              <small id="exchange" class="tag"></small>
-            </div>
-            <div id="name"></div>
+          <div class="scroll">
+            <table aria-label="Watchlist prices">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Last</th>
+                  <th>Change</th>
+                  <th aria-label="Remove"></th>
+                </tr>
+              </thead>
+              <tbody id="saved"></tbody>
+            </table>
           </div>
-          <div class="quote">
-            <div id="price"></div>
-            <small id="quote-date"></small>
-          </div>
-        </div>
-        <div id="source"></div>
-        <div id="warning" class="notice" hidden></div>
-        <nav aria-label="Research">
-          <button data-page="overview">Overview</button>
-          <button data-page="forecast">ML &amp; backtest</button>
-          <button data-page="value">Valuation</button>
-          <button data-page="risk">Risk lab</button>
-        </nav>
-        <section id="overview">
-          <article id="entry"></article>
-          <div class="grid">
-            <article>
-              <div class="line spread">
-                <h2 id="chart-title">Closing price</h2>
-                <div class="segments" id="ranges">
-                  <button>1M</button><button>6M</button><button>1Y</button
-                  ><button>5Y</button><button>All</button>
-                </div>
-              </div>
-              <div class="line" id="change"></div>
-              <div id="chart"></div>
-              <small id="basis"
-                >Split-adjusted prices in USD. Price change excludes
-                dividends.</small
-              >
-            </article>
-            <article>
-              <h2>Annualized returns</h2>
-              <p id="return-basis">Adjusted for splits and dividends</p>
-              <div id="returns"></div>
-            </article>
-          </div>
-          <article>
-            <h2>Research snapshot</h2>
-            <div id="stats"></div>
-            <details>
-              <summary>Data coverage and methodology</summary>
-              <p id="quality"></p>
+          <p id="empty-list">
+            No stocks saved yet. Add a ticker or select Watch on a report.
+          </p>
+          <small id="feed-note"></small>
+        </aside>
+        <div class="desk">
+          <section id="landing">
+            <div class="hero">
+              <div class="eyebrow"><i></i> US equity research</div>
+              <h1>See the stock.<br /><span>Know the risk.</span></h1>
               <p>
-                Return periods use the closest valid close on or before each
-                anniversary, within seven days. Training, simulations and risk
-                use consecutive completed US sessions after the last gap.
-                Providers may revise adjustments.
+                Explore returns, buying ranges and forecasts backed by
+                historical tests.
               </p>
-            </details>
-          </article>
-        </section>
-        <section id="forecast" hidden></section>
-        <section id="value" hidden>
-          <div class="grid inputs">
-            <article>
-              <h2>Equity cash flow</h2>
-              <p id="funding"></p>
-              <details id="bridge">
-                <summary>Inspect annual inputs</summary>
-                <div id="components"></div>
-              </details>
-              <form id="dcf">
+              <button id="explore">Search stocks <span>→</span></button>
+            </div>
+            <div class="line spread shortlist">
+              <h2>Explore stocks</h2>
+              <small>Select a company to analyze</small>
+            </div>
+            <div class="picks">
+              <button data-symbol="AAPL">
+                <span class="mark" style="--tone: #e5edff"
+                  ><svg viewBox="0 0 24 24" width="24" fill="currentColor">
+                    <path
+                      d="M17.2 12.2c0-2.4 2-3.7 2.1-3.8-1.2-1.8-3.1-2-3.8-2-1.6-.2-3 1-3.9 1-.8 0-2.1-1-3.5-.9-1.8 0-3.5 1.1-4.5 2.8-1.9 3.3-.5 8.2 1.4 10.8 1 1.4 1.9 2.8 3.4 2.7 1.3 0 1.9-.9 3.6-.9 1.6 0 2.1.9 3.6.9s2.5-1.4 3.4-2.7c1-1.6 1.5-3.1 1.5-3.2-.1 0-3.3-1.2-3.3-4.7M15 4.6c.8-1 1.4-2.3 1.2-3.6-1.2 0-2.6.8-3.5 1.7-.8.9-1.4 2.3-1.2 3.6 1.3.1 2.7-.7 3.5-1.7"
+                    /></svg></span
+                ><span>AAPL<small>Apple</small></span
+                ><b
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 13L13 3M4 3H13V12" /></svg
+                ></b></button
+              ><button data-symbol="NVDA">
+                <span class="mark" style="--tone: #ade658"
+                  ><svg
+                    viewBox="0 0 32 24"
+                    width="27"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                  >
+                    <path
+                      d="M29 7Q14-2 2 11Q12 27 29 16L25 13Q14 22 7 11Q14 4 23 10L19 14L14 10V13"
+                    />
+                    <path d="M14 1V23" /></svg></span
+                ><span>NVDA<small>NVIDIA</small></span
+                ><b
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 13L13 3M4 3H13V12" /></svg
+                ></b></button
+              ><button data-symbol="MSFT">
+                <span class="mark" style="--tone: #8dbbff"
+                  ><svg viewBox="0 0 21 21" width="21">
+                    <path fill="#ff7047" d="M0 0h10v10H0z" />
+                    <path fill="#94d343" d="M11 0h10v10H11z" />
+                    <path fill="#42b9ff" d="M0 11h10v10H0z" />
+                    <path fill="#ffce38" d="M11 11h10v10H11z" /></svg></span
+                ><span>MSFT<small>Microsoft</small></span
+                ><b
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 13L13 3M4 3H13V12" /></svg
+                ></b></button
+              ><button data-symbol="TSLA">
+                <span class="mark" style="--tone: #ff7189"
+                  ><svg viewBox="0 0 24 24" width="24" fill="currentColor">
+                    <path
+                      d="M1 4Q12 0 23 4L22 6Q12 2 2 6ZM3 7Q6 5 10 5L12 7L14 5Q18 5 21 7L18 10L17 8L14 8L12 23L10 8L7 8L6 10Z"
+                    /></svg></span
+                ><span>TSLA<small>Tesla</small></span
+                ><b
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 13L13 3M4 3H13V12" /></svg
+                ></b></button
+              ><button data-symbol="AMZN">
+                <span class="mark" style="--tone: #ffb958"
+                  ><span class="amazon">a</span></span
+                ><span>AMZN<small>Amazon</small></span
+                ><b
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 13L13 3M4 3H13V12" /></svg
+                ></b></button
+              ><button data-symbol="META">
+                <span class="mark" style="--tone: #6baaff"
+                  ><svg
+                    viewBox="0 0 32 24"
+                    width="27"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="3.5"
+                  >
+                    <path
+                      d="M16 11C10 1 5 2 2 15C1 22 7 23 11 17L18 7C24-1 29 9 30 15C31 22 25 23 21 18Z"
+                    /></svg></span
+                ><span>META<small>Meta Platforms</small></span
+                ><b
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 13L13 3M4 3H13V12" /></svg
+                ></b>
+              </button>
+            </div>
+          </section>
+          <div id="status" role="status" hidden></div>
+          <section id="company" hidden>
+            <div class="identity">
+              <div>
+                <div class="line">
+                  <h1 id="ticker"></h1>
+                  <button id="save-stock" hidden>＋ Watch</button>
+                  <small id="exchange" class="tag"></small>
+                </div>
+                <div id="name"></div>
+              </div>
+              <div class="quote">
+                <div id="price"></div>
+                <small id="quote-date"></small>
+              </div>
+            </div>
+            <div id="source"></div>
+            <div id="warning" class="notice" hidden></div>
+            <nav aria-label="Research">
+              <button data-page="overview">Overview</button>
+              <button data-page="forecast">ML &amp; backtest</button>
+              <button data-page="value">Valuation</button>
+              <button data-page="risk">Risk lab</button>
+            </nav>
+            <section id="overview">
+              <article id="entry"></article>
+              <div class="grid">
+                <article>
+                  <div class="line spread">
+                    <h2 id="chart-title">Closing price</h2>
+                    <div class="segments" id="ranges">
+                      <button>1M</button><button>6M</button><button>1Y</button
+                      ><button>5Y</button><button>All</button>
+                    </div>
+                  </div>
+                  <div class="line" id="change"></div>
+                  <div id="chart"></div>
+                  <small id="basis"
+                    >Split-adjusted prices in USD. Price change excludes
+                    dividends.</small
+                  >
+                </article>
+                <article>
+                  <h2>Annualized returns</h2>
+                  <p id="return-basis">Adjusted for splits and dividends</p>
+                  <div id="returns"></div>
+                </article>
+              </div>
+              <article>
+                <h2>Research snapshot</h2>
+                <div id="stats"></div>
+                <details>
+                  <summary>Data coverage and methodology</summary>
+                  <p id="quality"></p>
+                  <p>
+                    Return periods use the closest valid close on or before each
+                    anniversary, within seven days. Training, simulations and
+                    risk use consecutive completed US sessions after the last
+                    gap. Providers may revise adjustments.
+                  </p>
+                </details>
+              </article>
+            </section>
+            <section id="forecast" hidden></section>
+            <section id="value" hidden>
+              <div class="grid inputs">
+                <article>
+                  <h2>Equity cash flow</h2>
+                  <p id="funding"></p>
+                  <details id="bridge">
+                    <summary>Inspect annual inputs</summary>
+                    <div id="components"></div>
+                  </details>
+                  <form id="dcf">
+                    <label
+                      >Annual FCFE per share ($)<input
+                        name="fcfe_per_share"
+                        required
+                        type="number"
+                        min="0.000001"
+                        max="100000000"
+                        step="any"
+                        placeholder="Enter normalized FCFE"
+                    /></label>
+                    <label
+                      >Growth (%)<input
+                        name="growth"
+                        required
+                        type="number"
+                        min="-50"
+                        max="50"
+                        value="5"
+                        step="any"
+                    /></label>
+                    <label
+                      >Forecast years<input
+                        name="years"
+                        required
+                        type="number"
+                        min="1"
+                        max="10"
+                        value="5"
+                    /></label>
+                    <label
+                      >Cost of equity (%)<input
+                        name="cost_of_equity"
+                        required
+                        type="number"
+                        min="1"
+                        max="50"
+                        value="10"
+                        step="any"
+                    /></label>
+                    <label
+                      >Terminal growth (%)<input
+                        name="terminal_growth"
+                        required
+                        type="number"
+                        min="-5"
+                        max="6"
+                        value="2"
+                        step="any"
+                    /></label>
+                    <label
+                      >Min discount (%)<input
+                        name="margin_low"
+                        required
+                        type="number"
+                        min="0"
+                        max="99.99"
+                        value="15"
+                        step="any"
+                    /></label>
+                    <label
+                      >Max discount (%)<input
+                        name="margin_high"
+                        required
+                        type="number"
+                        min="0"
+                        max="99.99"
+                        value="30"
+                        step="any"
+                    /></label>
+                    <button>Recalculate scenario</button>
+                  </form>
+                </article>
+                <div id="scenario" aria-live="polite"></div>
+              </div>
+            </section>
+            <section id="risk" hidden>
+              <form id="risk-form" class="line">
                 <label
-                  >Annual FCFE per share ($)<input
-                    name="fcfe_per_share"
-                    required
+                  >Horizon<select id="horizon">
+                    <option value="63">3 months</option>
+                    <option value="252" selected>1 year</option>
+                    <option value="756">3 years</option>
+                    <option value="1260">5 years</option>
+                  </select></label
+                >
+                <label
+                  >Annual risk-free rate (%)<input
+                    id="rate"
                     type="number"
-                    min="0.000001"
-                    max="100000000"
                     step="any"
-                    placeholder="Enter normalized FCFE"
-                /></label>
-                <label
-                  >Growth (%)<input
-                    name="growth"
-                    required
-                    type="number"
-                    min="-50"
-                    max="50"
-                    value="5"
-                    step="any"
-                /></label>
-                <label
-                  >Forecast years<input
-                    name="years"
-                    required
-                    type="number"
-                    min="1"
-                    max="10"
-                    value="5"
-                /></label>
-                <label
-                  >Cost of equity (%)<input
-                    name="cost_of_equity"
-                    required
-                    type="number"
-                    min="1"
-                    max="50"
-                    value="10"
-                    step="any"
-                /></label>
-                <label
-                  >Terminal growth (%)<input
-                    name="terminal_growth"
-                    required
-                    type="number"
                     min="-5"
-                    max="6"
-                    value="2"
-                    step="any"
-                /></label>
-                <label
-                  >Min discount (%)<input
-                    name="margin_low"
+                    max="50"
+                    value="0"
                     required
-                    type="number"
-                    min="0"
-                    max="99.99"
-                    value="15"
-                    step="any"
                 /></label>
-                <label
-                  >Max discount (%)<input
-                    name="margin_high"
-                    required
-                    type="number"
-                    min="0"
-                    max="99.99"
-                    value="30"
-                    step="any"
-                /></label>
-                <button>Recalculate scenario</button>
+                <button>Run simulation</button>
               </form>
-            </article>
-            <div id="scenario" aria-live="polite"></div>
-          </div>
-        </section>
-        <section id="risk" hidden>
-          <form id="risk-form" class="line">
-            <label
-              >Horizon<select id="horizon">
-                <option value="63">3 months</option>
-                <option value="252" selected>1 year</option>
-                <option value="756">3 years</option>
-                <option value="1260">5 years</option>
-              </select></label
-            >
-            <label
-              >Annual risk-free rate (%)<input
-                id="rate"
-                type="number"
-                step="any"
-                min="-5"
-                max="50"
-                value="0"
-                required
-            /></label>
-            <button>Run simulation</button>
-          </form>
-          <div id="risk-data"></div>
-        </section>
-      </section>
+              <div id="risk-data"></div>
+            </section>
+          </section>
+        </div>
+      </div>
       <footer>
+        <a class="api" href="/docs">API docs</a>
         <span>StockLens · Research only. Estimates can be wrong.</span
         ><a
           id="provider"
           href="https://finance.yahoo.com/"
           target="_blank"
           rel="noopener noreferrer"
-          >Yahoo Finance</a
+          >Market data</a
         >
       </footer>
     </main>
