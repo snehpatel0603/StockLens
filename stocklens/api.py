@@ -19,6 +19,7 @@ from . import (
     accounts,
     alpaca,
     company,
+    markets,
     news,
     public_data,
     research,
@@ -159,6 +160,11 @@ def headlines(request: Request, symbol: str):
     if request.app is not personal and not accounts.use_alpaca(request):
         raise HTTPException(403, "Personal news requires owner access.")
     return news.report(yahoo.normalize(symbol))
+
+
+@routes.get("/api/markets")
+def market_strip():
+    return markets.overview()
 
 
 @routes.get("/api/live")
