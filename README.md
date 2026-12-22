@@ -123,3 +123,26 @@ Set these secrets on the server under Render → Environment, then save and depl
 Sign in as `owner` using only the StockLens password. Never enter an API key into the browser login prompt. On startup a background check requests MSFT history and logs success or a sanitized error. Keys go only to the Alpaca data host. No balance, positions or trading endpoints are used.
 
 The adapter requests consolidated SIP daily history with a 20-minute buffer after market close. If denied, it tries the IEX feed and labels the result. IEX covers one venue and can differ from the consolidated close. Adjusted bars supply returns and a matching unadjusted daily bar supplies the last dollar close. History starts no earlier than 2016. Automatic cash-flow valuation remains unavailable on these price-only inputs. Manual scenarios still work.
+
+## Shared accounts and watchlists
+
+Run the same FastAPI application on Render and on a PC. Both installations use one Supabase project for identities and saved tickers. Sign in separately on each host. PostgreSQL row-level security isolates users. Research availability depends on market providers. Saving a ticker never downloads a report or grants access to the owner's Alpaca feed.
+
+1. For a new Supabase project, apply [the watchlist migration](supabase/migrations/202612210001_watchlist.sql) once. Skip this step when using an already configured project. Keep email confirmation enabled. Under Authentication → URL Configuration, set Site URL to your deployed HTTPS origin. Users confirm their email and then sign in on either host.
+2. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Render Environment. Only modern `sb_publishable_` keys are accepted. No database password or service-role key is needed. Without configuration, accounts remain hidden and research stays available.
+3. Supabase's [default email service](https://supabase.com/docs/guides/auth/auth-smtp) is for team testing with low quotas. Configure custom SMTP before opening signup beyond team members, then set `STOCKLENS_PUBLIC_SIGNUP=1` to remove the team-only notice. This flag controls the notice, not access. Test email delivery and rate limits before inviting users.
+
+Sessions use a Secure HttpOnly host-only cookie valid for up to one hour. Sign in again after expiry. Signing out clears the local cookie and requests revocation of that Supabase session. Existing access tokens can remain valid until expiry. The app never retains refresh tokens. Use a trusted HTTPS host or localhost. Never submit account passwords over HTTP on your LAN.
+
+### Windows 11 sandbox
+
+Install Docker Desktop with Linux containers and WSL2. Place the same Supabase URL and publishable key in an untracked `.env` in the repo root. Run from PowerShell in that directory.
+
+```powershell
+docker compose up --build -d
+docker compose ps
+```
+
+Open http://localhost:8866/ in a current browser. The container listens only on the PC's loopback interface, runs as an unprivileged user with a read-only root filesystem and no host folders, and is limited to 2 CPUs and 2 GiB of RAM. It needs outbound Internet access. It receives no personal Alpaca credentials by default. Database policies protect the hosted data even if a client has the publishable key. This setup shares real accounts and watchlists, so use a separate staging project for destructive experiments. Docker is not a complete security boundary. For public hosting, use a dedicated VM and an authenticated HTTPS ingress with rate limits.
+
+Stop with `docker compose down`. Stopping the PC does not delete hosted watchlists. Hosted free plans may pause for inactivity and data backups are a separate operational responsibility.

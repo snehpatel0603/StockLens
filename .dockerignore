@@ -1,0 +1,7 @@
+**
+!requirements.txt
+!stocklens/
+!stocklens/*.py
+!stocklens/index.html
+!stocklens/static/
+!stocklens/static/*
