@@ -151,6 +151,8 @@
                   <th>Symbol</th>
                   <th>Last</th>
                   <th>Change</th>
+                  <th>52W low</th>
+                  <th>52W high</th>
                   <th aria-label="Remove"></th>
                 </tr>
               </thead>
@@ -168,8 +170,7 @@
               <div class="eyebrow"><i></i> US equity research</div>
               <h1>See the stock.<br /><span>Know the risk.</span></h1>
               <p>
-                Explore returns, buying ranges and forecasts backed by
-                historical tests.
+                Check earnings, valuation and the price range worth watching.
               </p>
               <button id="explore">Search stocks <span>→</span></button>
             </div>
@@ -325,160 +326,91 @@
             </div>
             <div id="source"></div>
             <div id="warning" class="notice" hidden></div>
-            <nav aria-label="Research">
-              <button data-page="overview">Overview</button>
-              <button data-page="forecast">ML &amp; backtest</button>
-              <button data-page="value">Valuation</button>
-              <button data-page="risk">Risk lab</button>
-            </nav>
             <section id="overview">
-              <article id="entry"></article>
-              <div class="grid">
-                <article>
-                  <div class="line spread">
-                    <h2 id="chart-title">Closing price</h2>
-                    <div class="segments" id="ranges">
-                      <button>1M</button><button>6M</button><button>1Y</button
-                      ><button>5Y</button><button>All</button>
-                    </div>
+              <article id="entry">
+                <div class="verdict-grid">
+                  <div>
+                    <small>StockLens assessment</small
+                    ><strong id="signal"></strong>
                   </div>
-                  <div class="line" id="change"></div>
-                  <div id="chart"></div>
-                  <small id="basis"
-                    >Split-adjusted prices in USD. Price change excludes
-                    dividends.</small
-                  >
-                </article>
-                <article>
-                  <h2>Annualized returns</h2>
-                  <p id="return-basis">Adjusted for splits and dividends</p>
-                  <div id="returns"></div>
-                </article>
-              </div>
-              <article>
-                <h2>Research snapshot</h2>
-                <div id="stats"></div>
+                  <div>
+                    <small id="range-label">Buying range</small
+                    ><strong id="buy-zone"></strong>
+                  </div>
+                  <div>
+                    <small>52-week low to high</small
+                    ><strong id="year-range"></strong>
+                    <div id="track"><i></i></div>
+                  </div>
+                </div>
+                <ul id="why"></ul>
                 <details>
-                  <summary>Data coverage and methodology</summary>
-                  <p id="quality"></p>
+                  <summary>How this decision works</summary>
+                  <p id="all-reasons"></p>
                   <p>
-                    Return periods use the closest valid close on or before each
-                    anniversary, within seven days. Training, simulations and
-                    risk use consecutive completed US sessions after the last
-                    gap. Providers may revise adjustments.
+                    Buy requires growing sales and earnings, a rising trend, at
+                    least two earnings beats with at most one miss, and a price
+                    inside the buying range and more than 2% above the annual
+                    low and below 98% of the annual high. Forward P/E must be
+                    positive, at most 30 and no more than 10% above a positive
+                    trailing P/E. Upcoming earnings within a week pause a Buy.
+                  </p>
+                  <p>
+                    A broken trend, nonpositive earnings, falling sales and
+                    earnings together, or three misses trigger No Buy. Mixed or
+                    incomplete evidence means Wait unless a clear No Buy
+                    condition applies. The range surrounds the 20-session
+                    average using half the recent daily volatility. It is a
+                    pullback reference, not a fair value estimate. These rules
+                    are unvalidated and do not account for your personal
+                    circumstances.
                   </p>
                 </details>
               </article>
-            </section>
-            <section id="forecast" hidden></section>
-            <section id="value" hidden>
-              <div class="grid inputs">
-                <article>
-                  <h2>Equity cash flow</h2>
-                  <p id="funding"></p>
-                  <details id="bridge">
-                    <summary>Inspect annual inputs</summary>
-                    <div id="components"></div>
-                  </details>
-                  <form id="dcf">
-                    <label
-                      >Annual FCFE per share ($)<input
-                        name="fcfe_per_share"
-                        required
-                        type="number"
-                        min="0.000001"
-                        max="100000000"
-                        step="any"
-                        placeholder="Enter normalized FCFE"
-                    /></label>
-                    <label
-                      >Growth (%)<input
-                        name="growth"
-                        required
-                        type="number"
-                        min="-50"
-                        max="50"
-                        value="5"
-                        step="any"
-                    /></label>
-                    <label
-                      >Forecast years<input
-                        name="years"
-                        required
-                        type="number"
-                        min="1"
-                        max="10"
-                        value="5"
-                    /></label>
-                    <label
-                      >Cost of equity (%)<input
-                        name="cost_of_equity"
-                        required
-                        type="number"
-                        min="1"
-                        max="50"
-                        value="10"
-                        step="any"
-                    /></label>
-                    <label
-                      >Terminal growth (%)<input
-                        name="terminal_growth"
-                        required
-                        type="number"
-                        min="-5"
-                        max="6"
-                        value="2"
-                        step="any"
-                    /></label>
-                    <label
-                      >Min discount (%)<input
-                        name="margin_low"
-                        required
-                        type="number"
-                        min="0"
-                        max="99.99"
-                        value="15"
-                        step="any"
-                    /></label>
-                    <label
-                      >Max discount (%)<input
-                        name="margin_high"
-                        required
-                        type="number"
-                        min="0"
-                        max="99.99"
-                        value="30"
-                        step="any"
-                    /></label>
-                    <button>Recalculate scenario</button>
-                  </form>
-                </article>
-                <div id="scenario" aria-live="polite"></div>
-              </div>
-            </section>
-            <section id="risk" hidden>
-              <form id="risk-form" class="line">
-                <label
-                  >Horizon<select id="horizon">
-                    <option value="63">3 months</option>
-                    <option value="252" selected>1 year</option>
-                    <option value="756">3 years</option>
-                    <option value="1260">5 years</option>
-                  </select></label
-                >
-                <label
-                  >Annual risk-free rate (%)<input
-                    id="rate"
-                    type="number"
-                    step="any"
-                    min="-5"
-                    max="50"
-                    value="0"
-                    required
-                /></label>
-                <button>Run simulation</button>
-              </form>
-              <div id="risk-data"></div>
+              <article>
+                <div class="line spread">
+                  <h2 id="chart-title">Price history</h2>
+                  <div class="segments" id="ranges">
+                    <button hidden>Live</button><button>1M</button
+                    ><button>6M</button><button>1Y</button><button>5Y</button
+                    ><button>All</button>
+                  </div>
+                </div>
+                <div class="line" id="change"></div>
+                <div id="chart"></div>
+                <small id="basis"></small>
+              </article>
+              <article>
+                <h2>Valuation &amp; growth</h2>
+                <div id="company-facts" class="metrics"></div>
+                <small id="fact-source"></small>
+                <details>
+                  <summary>What do these numbers mean?</summary>
+                  <p>
+                    P/E shows how many dollars investors pay per dollar of
+                    annual profit. Forward P/E uses forecast earnings, which can
+                    change. Market cap measures the market value of all shares.
+                    Growth compares with a year earlier. Dividend yield shows
+                    annual dividends relative to price. A higher yield alone
+                    does not make a stock a Buy.
+                  </p>
+                </details>
+              </article>
+              <article>
+                <div class="line spread">
+                  <h2>Earnings</h2>
+                  <span id="event"></span>
+                </div>
+                <div id="quarters" class="scroll"></div>
+                <small id="quarter-source"></small>
+              </article>
+              <article>
+                <details class="annual">
+                  <summary>Annualized returns · 1–10 years</summary>
+                  <p id="return-basis"></p>
+                  <div id="returns"></div>
+                </details>
+              </article>
             </section>
           </section>
         </div>
