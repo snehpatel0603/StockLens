@@ -113,6 +113,11 @@ Research results are historical and assumption-dependent. Adjusted prices and fi
 
 ## Personal Alpaca access
 
+On the main site the verified owner can sign in normally. Set `STOCKLENS_ALPACA_USER_ID` to the owner UUID from Supabase Auth alongside the two server-side Alpaca keys below. The server verifies the session with Supabase and requires a confirmed email and an exact user ID match. Other accounts use public feeds. The optional Docker Compose settings use the same names in a private local `.env`.
+
+The watchlist refreshes on load, edits, manual refresh and every five minutes while visible. During regular trading hours the owner sees the latest available IEX trade with its Eastern timestamp. IEX covers one exchange and can lag. If there is no eligible trade the table shows the dated daily close. Change compares a newer trade with the previous close, or two consecutive daily observations using the report return basis. Price moves around splits may distort intraday comparisons. Analysis always uses completed bars.
+
+
 The owner-only view at `/personal/` uses Alpaca for completed daily bars, with a separate cache and protected API. The public site keeps its existing feeds. [Alpaca prohibits redistributing its API data](https://alpaca.markets/support/redistribute-alpaca-api). Keep the personal view private. Use HTTPS and a private browser window on shared computers. Close all private windows when finished because browsers can remember Basic authentication.
 
 Set these secrets on the server under Render → Environment, then save and deploy.

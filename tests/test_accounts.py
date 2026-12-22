@@ -119,3 +119,39 @@ def test_expired_and_failed_upstream(auth):
     assert client.get("/api/watchlist").status_code == 401
     res = client.get("/api/watchlist")
     assert res.status_code == 503 and "upstream-secret" not in res.text
+
+
+def test_private_feed_requires_verified_server_identity(auth, monkeypatch):
+    from stocklens import alpaca, public_data, yahoo
+
+    client, queue, calls = auth
+    monkeypatch.setenv("STOCKLENS_ALPACA_USER_ID", "owner-id")
+    monkeypatch.setattr(public_data, "search", lambda q: [{"symbol": "OWNER"}])
+    monkeypatch.setattr(yahoo, "search", lambda q: [])
+    monkeypatch.setattr(
+        alpaca,
+        "market",
+        lambda s: (_ for _ in ()).throw(yahoo.ProviderError("Alpaca offline")),
+    )
+    monkeypatch.setattr(
+        yahoo, "market", lambda s: pytest.fail("Unexpected Yahoo request")
+    )
+    path = "/api/search?q=test&user_id=owner-id"
+    assert client.get(path).json() == []
+    client.cookies.set(accounts.COOKIE, "token")
+    for uid, verified, expected in [
+        ("other", True, []),
+        ("owner-id", False, []),
+        ("owner-id", True, [{"symbol": "OWNER"}]),
+    ]:
+        profile = {"id": uid, "email_confirmed_at": "2026-01-01" if verified else None}
+        queue.append(httpx.Response(200, json=profile))
+        res = client.get(path)
+        assert res.json() == expected
+        assert res.headers["cache-control"] == "private, no-store"
+        assert calls[-1].headers["authorization"] == "Bearer token"
+    for route in ["quote", "research"]:
+        queue.append(httpx.Response(200, json=profile))
+        assert client.get(f"/api/{route}/MSFT").json()["detail"] == "Alpaca offline"
+    queue.append(httpx.Response(401))
+    assert client.get(path).status_code == 401
