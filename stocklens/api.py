@@ -19,6 +19,7 @@ from . import (
     accounts,
     alpaca,
     company,
+    news,
     public_data,
     research,
     sessions,
@@ -41,6 +42,12 @@ def check_feed():
         snapshot = alpaca.market("MSFT")
         logger.info("Personal feed verified (%s)", snapshot.source)
         if os.getenv("STOCKLENS_ALPACA_USER_ID"):
+            feed = news.report("MSFT")
+            logger.info(
+                "News check company=%s market=%s",
+                feed["company"]["available"],
+                feed["market"]["available"],
+            )
             probe = alpaca.live(["MSFT"])
             if probe["open"]:
                 logger.info("IEX intraday trade available: %s", bool(probe["trades"]))
@@ -145,6 +152,13 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
     if request.app is personal or accounts.use_alpaca(request):
         return public_data.search(q.strip())
     return yahoo.search(q)
+
+
+@routes.get("/api/news/{symbol}")
+def headlines(request: Request, symbol: str):
+    if request.app is not personal and not accounts.use_alpaca(request):
+        raise HTTPException(403, "Personal news requires owner access.")
+    return news.report(yahoo.normalize(symbol))
 
 
 @routes.get("/api/live")
