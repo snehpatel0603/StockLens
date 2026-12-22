@@ -152,6 +152,7 @@ async function load(symbol, tryName = false) {
     $("provider").href = {
       "Alpaca SIP": "https://alpaca.markets/data",
       "Alpaca IEX": "https://alpaca.markets/data",
+      Finviz: "https://finviz.com/stock?t=" + encodeURIComponent(data.symbol),
       Tiingo: "https://www.tiingo.com/",
       EODHD: "https://eodhd.com/",
       Nasdaq:
@@ -178,10 +179,8 @@ async function load(symbol, tryName = false) {
     $("return-basis").textContent = pricesOnly
       ? "Price returns exclude dividends"
       : "Adjusted for splits and dividends";
-    if (data.source.startsWith("Alpaca ")) {
-      news = { loading: true };
-      watchNews(data.symbol);
-    }
+    news = { loading: true };
+    watchNews(data.symbol, !data.source.startsWith("Alpaca "));
     facts = null;
     lastTrade = null;
     ticks = (data.minutes || []).map(([t, v]) => [Date.parse(t), v]);

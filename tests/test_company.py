@@ -46,6 +46,7 @@ def test_earnings_deduplicate_and_exclude_unreported():
 
 
 def test_missing_fundamentals_not_zero(monkeypatch):
+    monkeypatch.setattr(company.public_data, "stock_page", lambda symbol: "")
     monkeypatch.setattr(company, "fetch", lambda url: "bad data")
     f = company._facts("TEST", TODAY, 123)
     assert f["low"] is None and f["high"] is None and not f["quarters"]

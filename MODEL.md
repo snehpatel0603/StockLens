@@ -57,7 +57,7 @@ Run `python -m pytest -q tests/test_model.py` to check purging, future-price per
 
 ## Headline classification
 
-The owner dashboard uses a separate English-language sentiment classifier on the server. It labels headlines as bearish, bullish, neutral or unclear (a maximum model score below 0.75). It uses binary word and word-pair features, a minimum training frequency of five documents and multinomial logistic regression. Runtime inference reads rounded JSON coefficients without loading pickled models. No headlines or user records go to an external model provider.
+Both public and owner dashboards use a separate English-language sentiment classifier on the server. It labels headlines as bearish, bullish, neutral or unclear (a maximum model score below 0.75). It uses binary word and word-pair features, a minimum training frequency of five documents and multinomial logistic regression. Runtime inference reads rounded JSON coefficients without loading pickled models. No headlines or user records go to an external model provider.
 
 To reproduce the weights, download `sent_train.csv` and `sent_valid.csv` from [zeroshot's Twitter Financial News Sentiment dataset](https://huggingface.co/datasets/zeroshot/twitter-financial-news-sentiment/tree/ccbe24de388e287beb92dd393a335c376b350ac3) (MIT per its dataset card). Run `python -m scripts.train_sentiment /path/to/csv-directory` from the project root with the pinned requirements. The script checks SHA-256, removes empty and duplicate feature sets within each split and excludes validation rows matching any training feature set. Raw datasets are not distributed with StockLens.
 

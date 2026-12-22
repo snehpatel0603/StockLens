@@ -3,10 +3,12 @@
 import logging
 import os
 import secrets
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from threading import Thread
+from time import monotonic
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
@@ -22,6 +24,7 @@ from . import (
     markets,
     news,
     public_data,
+    public_news,
     research,
     sessions,
     valuation,
@@ -155,6 +158,11 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
     return yahoo.search(q)
 
 
+@routes.get("/api/public-news/{symbol}")
+def syndicated_news(symbol: str):
+    return public_news.report(yahoo.normalize(symbol))
+
+
 @routes.get("/api/news/{symbol}")
 def headlines(request: Request, symbol: str):
     if request.app is not personal and not accounts.use_alpaca(request):
@@ -247,10 +255,45 @@ def value(
     }
 
 
+# Bounded, per-worker burst protection. Use the ASGI peer, never raw forwarded headers.
+_budgets = OrderedDict()
+
+
+def over_budget(peer, now):
+    start, count = _budgets.get(peer, (now, 0))
+    if now - start >= 60:
+        start, count = now, 0
+    _budgets[peer] = (start, count + 1)
+    _budgets.move_to_end(peer)
+    if len(_budgets) > 2048:
+        _budgets.popitem(last=False)
+    return count >= 120
+
+
 @app.middleware("http")
 async def account_privacy(request: Request, call_next):
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
+    if (
+        request.client
+        and request.url.path.startswith(
+            (
+                "/api/search",
+                "/api/dashboard/",
+                "/api/research/",
+                "/api/public-news/",
+                "/api/facts/",
+                "/api/quote/",
+                "/api/valuation/",
+            )
+        )
+        and over_budget(request.client.host, monotonic())
+    ):
+        return JSONResponse(
+            {"detail": "Too many research requests. Try again in a minute."},
+            status_code=429,
+            headers={"Retry-After": "60", "Cache-Control": "no-store"},
+        )
     if (
         request.url.path.startswith(("/api/account", "/api/watchlist"))
         and request.method != "GET"

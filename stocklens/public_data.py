@@ -1,8 +1,11 @@
 """Keyless US company search and end-of-day price history."""
 
+import json
 import logging
 import re
 from datetime import datetime, timedelta
+from functools import lru_cache
+from html import unescape
 from threading import Lock
 from time import monotonic
 
@@ -11,7 +14,13 @@ import httpx
 from . import sessions, yahoo
 
 _log = logging.getLogger(__name__)
-_locks = {"SEC": Lock(), "Nasdaq": Lock(), "Nasdaq Trader": Lock()}
+_locks = {
+    "Nasdaq RSS": Lock(),
+    "Finviz": Lock(),
+    "SEC": Lock(),
+    "Nasdaq": Lock(),
+    "Nasdaq Trader": Lock(),
+}
 _until = {}
 _directory = {}
 _refresh_at = 0
@@ -39,7 +48,11 @@ def _get(source, url, params=None):
                     response.headers.get("Retry-After")
                 )
             if response.status_code == 200:
-                return response.text if source == "Nasdaq Trader" else response.json()
+                return (
+                    response.text
+                    if source in ("Nasdaq Trader", "Finviz", "Nasdaq RSS")
+                    else response.json()
+                )
             _log.warning("%s returned HTTP %d", source, response.status_code)
         except (httpx.HTTPError, ValueError) as exc:
             # Never log request URLs, ticker queries, credentials or provider bodies.
@@ -187,3 +200,88 @@ def market(symbol, now):
         source="Nasdaq",
         return_basis="price",
     )
+
+
+@lru_cache(maxsize=12)
+def _stock_page(symbol, bucket):
+    # Shared by history and earnings. Never execute provider scripts.
+    return _get("Finviz", "https://finviz.com/stock", {"t": symbol}) or ""
+
+
+def stock_page(symbol):
+    return _stock_page(yahoo.normalize(symbol), int(monotonic() // 300))
+
+
+def delayed_market(symbol, now):
+    page = stock_page(symbol)
+    match = re.search(r"\bvar\s+data\s*=\s*(?=\{)", page)
+    if not match:
+        return None
+    try:
+        chart = json.JSONDecoder().raw_decode(page, match.end())[0]
+        if (
+            chart["ticker"].replace(".", "-") != symbol
+            or chart["timeframe"] != "d"
+            or chart["instrument"] != "stock"
+        ):
+            return None
+        today = now.astimezone(yahoo.NY).date()
+        cutoff = sessions.latest_close(now - timedelta(minutes=20))
+        rows = []
+        quote = None
+        previous = None
+        for ts, price in zip(chart["date"], chart["close"], strict=True):
+            day = yahoo._day(ts)
+            if (
+                not yahoo._positive(price)
+                or day > today
+                or day.year < 2012
+                or (previous and day <= previous)
+            ):
+                return None
+            previous = day
+            if day <= cutoff:
+                rows.append((day, price, price))
+            elif day == today and not (
+                chart.get("premarket") or chart.get("aftermarket")
+            ):
+                stamp = datetime.fromtimestamp(chart["lastTime"], yahoo.NY)
+                if (
+                    stamp.date() == day
+                    and stamp <= now
+                    and (stamp.hour, stamp.minute) >= (9, 30)
+                ):
+                    quote = {
+                        "price": price,
+                        "time": stamp,
+                        "source": "Finviz · Delayed",
+                    }
+        if not rows or previous.strftime("%Y%m%d") != str(chart["lastDate"]):
+            return None
+        quality = sessions.audit([r[0] for r in rows], now)
+        if quality["unexpected_count"] or quality["stale_sessions"] > 3:
+            return None
+        title = re.search(r"<title>[^<]+? - ([^<]+?) Stock Price", page)
+        return yahoo.Market(
+            symbol,
+            unescape(title[1]) if title else symbol,
+            "US",
+            now,
+            quote,
+            tuple(rows),
+            (),
+            0,
+            len(chart["date"]) - len(rows),
+            source="Finviz",
+            return_basis="price",
+        )
+    except (
+        KeyError,
+        ValueError,
+        AttributeError,
+        TypeError,
+        OSError,
+        OverflowError,
+        RecursionError,
+    ):
+        return None

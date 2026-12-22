@@ -64,11 +64,13 @@ def upstream(monkeypatch):
     monkeypatch.setattr(public_data, "_until", {})
     monkeypatch.setattr(public_data, "_directory", {})
     monkeypatch.setattr(public_data, "_refresh_at", 0)
+    public_data._stock_page.cache_clear()
     responses = []
     requests = []
 
     def handle(request):
         if request.url.host in {
+            "finviz.com",
             "www.sec.gov",
             "api.nasdaq.com",
             "www.nasdaqtrader.com",
@@ -538,7 +540,7 @@ def test_nasdaq_cooldown_does_not_retry_or_mask_yahoo_error(upstream, monkeypatc
             res = upstream[0].get("/api/quote/" + ticker)
             assert res.status_code == 429
             assert res.headers["retry-after"] == "37"
-        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com"]
+        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com", "finviz.com"]
 
 
 def test_trader_search_when_sec_unavailable(upstream, monkeypatch, caplog):
@@ -603,8 +605,81 @@ def test_host_denial_cools_down_only_the_rejected_feed(upstream, monkeypatch):
             assert response.status_code == 429
             assert "no backup returned usable prices" in response.json()["detail"]
             assert response.headers["retry-after"] == "60"
-        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com"]
+        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com", "finviz.com"]
         assert "SEC" not in public_data._until
         clock[0] += 901
         assert public_data.market("XYZ", NOW) is None
         assert calls.count("api.nasdaq.com") == 2
+
+
+def test_guest_dashboard_without_yahoo_or_nasdaq(upstream, monkeypatch):
+    import json
+
+    calls = []
+
+    def handle(req):
+        calls.append(req.url.host)
+        if req.url.host == "finviz.com":
+            assert req.url.params["t"] == "MSFT"
+            chart = {
+                "ticker": "MSFT",
+                "instrument": "stock",
+                "timeframe": "d",
+                "date": [stamp(10), stamp(13), stamp(14)],
+                "close": [95, 100, 102],
+                "lastTime": stamp(14),
+                "lastDate": 20250114,
+            }
+            return httpx.Response(200, text="var data = " + json.dumps(chart) + ";")
+        return httpx.Response(429 if "yahoo" in req.url.host else 403)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        client = upstream[0]
+        result = client.get("/api/dashboard/MSFT").json()
+        assert result["source"] == "Finviz" and result["return_basis"] == "price"
+        assert result["history"] == [["2025-01-10", 95], ["2025-01-13", 100]]
+        assert result["quote"]["price"] == 102 and result["minutes"] == []
+        assert client.get("/api/quote/MSFT").status_code == 200
+        assert calls == ["query1.finance.yahoo.com", "api.nasdaq.com", "finviz.com"]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"ticker": "OTHER"},
+        {"close": [0, 2]},
+        {"close": [10]},
+        {"date": [stamp(13)] * 2},
+        {"date": [stamp(1), stamp(2)], "lastDate": 20250102},
+        {"instrument": "crypto"},
+        {"date": [stamp(13), stamp(15)]},
+        {"timeframe": "w"},
+    ],
+)
+def test_reject_unusable_delayed_chart(monkeypatch, override):
+    import json
+
+    chart = {
+        "ticker": "MSFT",
+        "instrument": "stock",
+        "timeframe": "d",
+        "date": [stamp(10), stamp(13)],
+        "close": [95, 100],
+        "lastDate": 20250113,
+        **override,
+    }
+    monkeypatch.setattr(
+        public_data, "stock_page", lambda symbol: "var data=" + json.dumps(chart)
+    )
+    assert public_data.delayed_market("MSFT", NOW) is None
+
+
+def test_research_budget_isolated_by_peer_and_resets(monkeypatch):
+    from stocklens import api
+
+    monkeypatch.setattr(api, "_budgets", api.OrderedDict())
+    assert not any(api.over_budget("first", 1) for _ in range(120))
+    assert api.over_budget("first", 5)
+    assert not api.over_budget("second", 5)
+    assert not api.over_budget("first", 61)

@@ -65,7 +65,7 @@ Yahoo Finance is primary. On throttling or upstream failure, StockLens tries [Ti
 
 No .env file is loaded automatically. Keep keys out of Git and the browser. History coverage, quotas and redistribution rights depend on your plan. AAPL, AMZN and TSLA can use [EODHD’s public demo token](https://eodhd.com/financial-apis/api-for-historical-data-and-volumes/). If no configured provider delivers usable data, StockLens searches the [SEC listing directory](https://www.sec.gov/files/company_tickers_exchange.json) and fetches [Nasdaq](https://www.nasdaq.com/market-activity/stocks) daily stock history without a key. If the SEC directory is unavailable, StockLens checks [Nasdaq Trader](https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt) for equity listings. The directory is cached in memory for six hours. Ticker requests can still work when the directory is offline. These endpoints can also change, throttle or be unavailable from some hosting networks.
 
-Nasdaq history can lag by a session and is limited to about ten years. The app displays the actual closing date, warns about missing sessions and rejects data more than three sessions behind. Nasdaq reports use split-adjusted **price returns** throughout, excluding dividends from annualized returns, forecasts, backtests, simulations and risk. The API identifies this with `return_basis: "price"`. Other providers use dividend-adjusted returns (`"total"`).
+Nasdaq history can lag by a session and is limited to about ten years. The app displays the actual closing date, warns about missing sessions and rejects data more than three sessions behind. Nasdaq reports use split-adjusted **price returns** throughout, excluding dividends from annualized returns, forecasts, backtests, simulations and risk. The API identifies this with `return_basis: "price"`. Yahoo, Tiingo and EODHD use dividend-adjusted returns (`"total"`).
 
 When a hosting network receives a 403 for a keyless feed, StockLens pauses that source for 15 minutes. Company search and history use separate sources, so a successful search does not guarantee that a report is available. For broader coverage during hosted outages, configure a server-side Tiingo or EODHD credential with suitable data rights. Check service logs for the provider name and HTTP status. Verify the deployed service tracks the release branch and test `/api/research/MSFT` after deployment.
 
@@ -81,7 +81,7 @@ flowchart LR
     API --> Search[Yahoo symbol search]
     API --> Prices[Yahoo daily history and quote]
     Search -. outage .-> Names[Tiingo, EODHD or SEC]
-    Prices -. outage .-> Backup[Tiingo, EODHD or Nasdaq]
+    Prices -. outage .-> Backup[Tiingo, EODHD, Nasdaq or Finviz]
     Backup --> Check
     API --> Reports[Yahoo annual statements]
     Prices --> Check[US calendar and corporate action checks]
@@ -170,11 +170,15 @@ Open http://localhost:8866/ in a current browser. The container listens only on 
 
 Stop with `docker compose down`. Stopping the PC does not delete hosted watchlists. Hosted free plans may pause for inactivity and data backups are a separate operational responsibility.
 
-## Private news
+## Guest research and personal news
+
+Signed-out visitors can search US stocks and read the dashboard without a watchlist. When the other history feeds fail, StockLens reads the daily chart from the same Finviz page used for earnings. This fallback typically covers about two years. It labels delayed quotes separately, waits 20 minutes after the scheduled close before including a daily bar, and reports price returns excluding dividends. Missing years remain unavailable. Review provider display and redistribution terms before public distribution.
+
+The public dashboard checks Nasdaq RSS for ticker and SPY headlines every ten minutes while visible. The classifier runs on the server and never supplies prices. Guest news has its own cache and does not use private credentials. Public research routes share a 120-request per minute budget per client address per worker.
 
 Sign in with the configured Alpaca owner account and open a stock. The news panel shows timestamped company headlines and a market sample tagged SPY or QQQ. It refreshes every two minutes while the page is visible. It uses the [Alpaca News REST feed](https://docs.alpaca.markets/docs/historical-news-data) and a [compact financial sentiment classifier](MODEL.md#headline-classification) running in the existing Python service. There is no extra API key, background worker, home computer or paid inference dependency.
 
-The dashboard waits for the first news check before displaying Buy. If coverage fails, it labels coverage as incomplete and can still use the available group. If both fail, it shows the financial decision alone. News cannot create a Buy or override No Buy. Access requires news entitlement on the configured Alpaca account. Only the owner can retrieve news. Public sessions retain the original screening rules. Headline results are cached in process for up to two minutes. Free hosting may sleep and provider coverage can be delayed.
+The dashboard waits for the first news check before displaying Buy. If coverage fails, it labels coverage as incomplete and can still use the available group. If both fail, it shows the financial decision alone. News cannot create a Buy or override No Buy. Access requires news entitlement on the configured Alpaca account. Only the owner can retrieve Alpaca news. Alpaca headline results are cached in process for up to two minutes. Free hosting may sleep and provider coverage can be delayed.
 
 ## Market strip
 
