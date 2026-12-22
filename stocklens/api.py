@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import alpaca, public_data, research, valuation, yahoo
+from . import accounts, alpaca, public_data, research, valuation, yahoo
 
 ROOT = Path(__file__).parent
 
@@ -166,6 +166,20 @@ def value(
     }
 
 
+@app.middleware("http")
+async def account_privacy(request: Request, call_next):
+    if not request.url.path.startswith(("/api/account", "/api/watchlist")):
+        return await call_next(request)
+    if request.method != "GET" and request.headers.get("x-stocklens") != "1":
+        return JSONResponse(
+            {"detail": "Use the StockLens application."}, status_code=403
+        )
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+app.include_router(accounts.routes)
 app.include_router(routes)
 personal.include_router(routes)
 app.mount("/personal", personal)

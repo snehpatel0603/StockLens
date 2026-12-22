@@ -549,3 +549,43 @@ footer a {
     gap: 14px;
   }
 }
+
+.watch-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.watch-row input {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  flex: 1 1 180px;
+}
+.watch-row button,
+#save-stock {
+  color: var(--green);
+  background: var(--light);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+form.watch-row button:first-of-type {
+  background: var(--green);
+  color: white;
+}
+#saved span {
+  display: inline-flex;
+  background: var(--light);
+  border-radius: 8px;
+}
+#saved button:hover,
+#save-stock:hover {
+  text-decoration: underline;
+}
+#account-email {
+  overflow-wrap: anywhere;
+}
+#account-message:not(:empty) {
+  margin-top: 10px;
+}

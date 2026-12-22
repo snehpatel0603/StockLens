@@ -1,3 +1,4 @@
+import { watchlist } from "./watchlist.js";
 import {
   plot,
   metrics,
@@ -28,6 +29,9 @@ function status(text) {
   $("status").hidden = !text;
   $("status").textContent = text;
 }
+// Confirmation links can carry tokens. Require normal sign-in and discard the fragment.
+if (new URLSearchParams(location.hash.slice(1)).has("access_token"))
+  history.replaceState(null, "", location.pathname + location.search);
 const personal = location.pathname === "/personal/";
 if (personal) {
   document.querySelector(".brand").href = "/personal/";
@@ -129,6 +133,7 @@ async function load(symbol, tryName = false) {
     );
     document.title = data.symbol + " · StockLens";
     $("ticker").textContent = data.symbol;
+    updateSaved();
     $("exchange").textContent = data.exchange + " · USD";
     $("name").textContent = data.name;
     $("price").textContent = usd(data.quote?.price ?? data.last_close);
@@ -733,6 +738,7 @@ $("risk-form").onsubmit = async (e) => {
     if (id === request) $("risk-data").textContent = err.message;
   }
 };
+const updateSaved = personal ? () => {} : watchlist(load);
 const initial = new URLSearchParams(location.search).get("symbol");
 if (initial) load(initial);
 else
