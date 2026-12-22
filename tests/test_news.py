@@ -112,6 +112,7 @@ def test_syndicated_news_is_separate_and_cached(monkeypatch):
         </channel></rss>""",
         )
 
+    monkeypatch.setattr(public_news.public_data, "stock_page", lambda code: "")
     public_news._feed.cache_clear()
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         monkeypatch.setattr(yahoo, "HTTP", http)
@@ -123,3 +124,28 @@ def test_syndicated_news_is_separate_and_cached(monkeypatch):
             assert item["focused"] and item["link"] is None
         assert calls == ["SPY", "MSFT"]
     public_news._feed.cache_clear()
+
+
+def test_public_news_fallback_uses_eastern_dates_and_direct_mentions(monkeypatch):
+    from stocklens import public_news
+
+    page = """<title>MSFT - Microsoft Corp Stock Price</title>
+    <table id="news-table" data-ticker="MSFT">
+    <tr data-news-row><td>Today 09:30AM</td><td><a class="tab-link-news" href="/news/example">Microsoft beats forecasts</a></td></tr>
+    <tr data-news-row><td>09:15AM</td><td><a class="tab-link-news" href="javascript:bad">Broad tech rally</a></td></tr>
+    <tr data-news-row><td>Dec-20-26 06:00PM</td><td><a class="tab-link-news" href="/news/old">Old headlines</a></td></tr></table>"""
+    monkeypatch.setattr(public_news.public_data, "_get", lambda *args: None)
+    monkeypatch.setattr(public_news.public_data, "stock_page", lambda code: page)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return NOW
+
+    monkeypatch.setattr(public_news, "datetime", Clock)
+    result = public_news._feed("MSFT", -1)
+    assert result["feed"] == "Finviz"
+    first, second = result["items"]
+    assert first["focused"] and first["link"] == "https://finviz.com/news/example"
+    assert not second["focused"] and second["link"] is None
+    assert not public_news._feed("SPY", -1)["available"]
