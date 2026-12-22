@@ -100,13 +100,13 @@
             autocomplete="current-password"
             placeholder="Your password"
         /></label>
+        <div role="alert" id="auth-message"></div>
         <button value="login">Sign in</button
         ><button value="signup">Create account</button>
       </form>
       <small id="team-notice" hidden
         >Email signup is currently limited to project team addresses.</small
       >
-      <div role="status" id="auth-message"></div>
     </dialog>
     <main class="wrap">
       <div id="account-message" role="status"></div>
@@ -320,6 +320,7 @@
               <div class="quote">
                 <div id="price"></div>
                 <small id="quote-date"></small>
+                <div id="live-status" hidden></div>
               </div>
             </div>
             <div id="source"></div>

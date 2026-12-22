@@ -1020,3 +1020,25 @@ footer {
     font-size: clamp(40px, 4.3vw, 64px);
   }
 }
+#auth-message:empty {
+  display: none;
+}
+#auth-message:not(:empty) {
+  margin: 0;
+  background: #302440;
+  color: #ffafbc;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+#auth-message.confirmed {
+  background: #173337;
+  color: #78e6d1;
+}
+#live-status {
+  color: #6fe4d3;
+  font-size: 12px;
+}
+#live-status.paused {
+  color: #ffd396;
+}

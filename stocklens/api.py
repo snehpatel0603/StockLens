@@ -31,6 +31,10 @@ def check_feed():
     try:
         snapshot = alpaca.market("MSFT")
         logger.info("Personal feed verified (%s)", snapshot.source)
+        if os.getenv("STOCKLENS_ALPACA_USER_ID"):
+            probe = alpaca.live(["MSFT"])
+            if probe["open"]:
+                logger.info("IEX intraday trade available: %s", bool(probe["trades"]))
     except yahoo.ProviderError as exc:
         logger.warning("Personal feed check failed. %s", str(exc))
     except Exception:  # noqa: BLE001 - keep startup diagnostics free of upstream details
@@ -132,6 +136,16 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
     if request.app is personal or accounts.use_alpaca(request):
         return public_data.search(q.strip())
     return yahoo.search(q)
+
+
+@routes.get("/api/live")
+def live(request: Request, symbols: str = Query(min_length=1, max_length=800)):
+    if request.app is not personal and not accounts.use_alpaca(request):
+        raise HTTPException(403, "Personal feed unavailable. Sign in again.")
+    tickers = symbols.split(",")
+    if len(tickers) > 50:
+        raise HTTPException(422, "Request up to 50 symbols.")
+    return alpaca.live([yahoo.normalize(symbol) for symbol in tickers])
 
 
 @routes.get("/api/quote/{symbol}")
