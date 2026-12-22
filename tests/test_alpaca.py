@@ -136,7 +136,7 @@ def test_intraday_trade_is_display_only(setup, monkeypatch):
     client, _calls, responses = setup
     responses.extend([page((10, 80), (13, 100)), page((13, 110))])
     alpaca.market("MSFT")
-    alpaca._trade.cache_clear()
+    alpaca._trades.cache_clear()
 
     def trade(req):
         assert req.url.path == "/v2/stocks/trades/latest"
@@ -153,4 +153,40 @@ def test_intraday_trade_is_display_only(setup, monkeypatch):
         report = client.get(PATH, auth=AUTH).json()
         assert report["history"][-1] == ["2025-01-13", 110]
         assert report["last_close"] == 110
-    alpaca._trade.cache_clear()
+    alpaca._trades.cache_clear()
+
+
+def test_live_batch_uses_iex_and_filters_bad_trades(setup, monkeypatch):
+    client, _, _ = setup
+
+    class MarketClock(Clock):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 1, 14, 16, tzinfo=UTC).astimezone(tz)
+
+    path = "/personal/api/live?symbols=MSFT,BRK-B,XYZ"
+    assert client.get(path).status_code == 401
+    assert client.get(path, auth=AUTH).json() == {"open": False, "trades": {}}
+    monkeypatch.setattr(alpaca, "datetime", MarketClock)
+
+    def trade(req):
+        assert req.url.params["feed"] == "iex"
+        assert req.url.params["symbols"] == "BRK.B,MSFT,XYZ"
+        return httpx.Response(
+            200,
+            json={
+                "trades": {
+                    "MSFT": {"p": 121, "t": "2025-01-13T15:59:00Z"},
+                    "BRK.B": {"p": 480, "t": "2025-01-14T15:59:59.123456789Z"},
+                    "XYZ": {"p": 55, "t": "2025-01-14T16:00:01Z"},
+                }
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(trade)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        data = client.get(path, auth=AUTH).json()
+        assert data["open"] and data["previous"] == "2025-01-13"
+        assert list(data["trades"]) == ["BRK-B"]
+        assert data["trades"]["BRK-B"]["price"] == 480
+    alpaca._trades.cache_clear()

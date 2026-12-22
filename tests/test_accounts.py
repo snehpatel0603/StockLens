@@ -155,3 +155,35 @@ def test_private_feed_requires_verified_server_identity(auth, monkeypatch):
         assert client.get(f"/api/{route}/MSFT").json()["detail"] == "Alpaca offline"
     queue.append(httpx.Response(401))
     assert client.get(path).status_code == 401
+
+
+@pytest.mark.parametrize("code", [400, 401, 403, 422])
+def test_login_never_sends_email_or_reveals_account(auth, code):
+    client, queue, calls = auth
+    queue.append(httpx.Response(code, json={"error_code": "invalid_credentials"}))
+    res = client.post("/api/account/login", headers=WRITE, json=CREDS)
+    assert res.status_code == 401
+    assert "Incorrect email or password" in res.json()["detail"]
+    assert "Create account" in res.json()["detail"]
+    assert not res.cookies
+    assert len(calls) == 1 and calls[0].url.path == "/auth/v1/token"
+    assert calls[0].url.params["grant_type"] == "password"
+
+
+def test_live_owner_only(auth, monkeypatch):
+    from stocklens import alpaca
+
+    client, queue, _calls = auth
+    monkeypatch.setenv("STOCKLENS_ALPACA_USER_ID", "owner")
+    monkeypatch.setattr(alpaca, "live", lambda symbols: {"symbols": symbols})
+    path = "/api/live?symbols=msft,brk.b"
+    assert client.get(path).status_code == 403
+    client.cookies.set(accounts.COOKIE, "user.test")
+    for uid, status in [("other", 403), ("owner", 200)]:
+        queue.append(
+            httpx.Response(200, json={"id": uid, "email_confirmed_at": "verified"})
+        )
+        res = client.get(path)
+        assert res.status_code == status
+    assert res.json() == {"symbols": ["MSFT", "BRK-B"]}
+    assert res.headers["cache-control"] == "private, no-store"

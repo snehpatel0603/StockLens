@@ -41,6 +41,19 @@ def call(method, path, *, token=None, body=None, params=None):
         raise HTTPException(503, "Account service unavailable. Please retry.") from None
     if res.status_code == 429:
         raise HTTPException(429, "Too many attempts. Please wait and retry.")
+    if path == "/auth/v1/token" and res.status_code in (400, 401, 403, 422):
+        try:
+            error = res.json()
+        except ValueError:
+            error = {}
+        if isinstance(error, dict) and error.get("error_code") == "email_not_confirmed":
+            raise HTTPException(
+                403,
+                "Your email is unconfirmed. Use your original confirmation link before signing in.",
+            )
+        raise HTTPException(
+            401, "Incorrect email or password. New to StockLens? Choose Create account."
+        )
     if res.status_code in (401, 403):
         raise HTTPException(401, "Please sign in again.")
     if res.status_code in (400, 422) and path == "/auth/v1/signup":
@@ -49,7 +62,7 @@ def call(method, path, *, token=None, body=None, params=None):
             "Signup could not be completed. Check email eligibility and password requirements.",
         )
     if res.status_code in (400, 422) and path.startswith("/auth/"):
-        raise HTTPException(400, "Check your email, password and email confirmation.")
+        raise HTTPException(400, "Authentication request failed. Please retry.")
     if res.status_code == 409 and method == "POST" and path == "/rest/v1/watchlist":
         return None
     if not res.is_success:

@@ -156,40 +156,72 @@ def _headers():
     }
 
 
+def regular_session(now):
+    local = now.astimezone(yahoo.NY)
+    return (
+        local.time() >= time(9, 30)
+        and sessions.latest_close(now) < local.date()
+        and sessions.latest_close(now + timedelta(hours=12)) == local.date()
+    )
+
+
 def with_trade(snapshot):
     """Use the latest regular-session IEX print only for display."""
+    try:
+        trade = live([snapshot.symbol])["trades"].get(snapshot.symbol)
+    except yahoo.ProviderError:
+        return snapshot
+    return replace(snapshot, quote=trade) if trade else snapshot
+
+
+def live(symbols):
+    """One read per batch. Never fetch history or run research on a live tick."""
     now = datetime.now(UTC)
-    local = now.astimezone(yahoo.NY)
-    if local.time() < time(9, 30) or sessions.latest_close(now) >= local.date():
-        return snapshot
-    if sessions.latest_close(now + timedelta(hours=12)) != local.date():
-        return snapshot
-    trade = _trade(snapshot.symbol.replace("-", "."), int(monotonic() // 60))
-    if trade and trade["time"].astimezone(yahoo.NY).date() == local.date():
-        return replace(snapshot, quote=trade)
-    return snapshot
+    if not regular_session(now):
+        return {"open": False, "trades": {}}
+    codes = tuple(sorted({symbol.replace("-", ".") for symbol in symbols}))
+    return {
+        "open": True,
+        "previous": sessions.latest_close(now),
+        "trades": _trades(codes, int(monotonic() // 5)),
+    }
 
 
 @lru_cache(maxsize=64)
-def _trade(code, minute):
+def _trades(codes, bucket):
     try:
         response = yahoo.HTTP.get(
             "https://data.alpaca.markets/v2/stocks/trades/latest",
-            params={"symbols": code, "feed": "iex"},
+            params={"symbols": ",".join(codes), "feed": "iex"},
             headers=_headers(),
             follow_redirects=False,
             timeout=4,
         )
         response.raise_for_status()
-        trade = response.json()["trades"][code]
-        stamp = datetime.fromisoformat(trade["t"])
-        if (
-            stamp.tzinfo
-            and stamp <= datetime.now(UTC)
-            and stamp.astimezone(yahoo.NY).time() >= time(9, 30)
-            and yahoo._positive(trade["p"])
-        ):
-            return {"price": trade["p"], "time": stamp, "source": "Alpaca IEX"}
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
-        pass
-    return None
+        data = response.json()["trades"]
+        if not isinstance(data, dict):
+            raise TypeError
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise yahoo.ProviderError("IEX updates temporarily unavailable.") from None
+    now = datetime.now(UTC)
+    result = {}
+    for code in codes:
+        try:
+            trade = data[code]
+            stamp = datetime.fromisoformat(trade["t"])
+            local = stamp.astimezone(yahoo.NY)
+            if (
+                stamp.tzinfo
+                and stamp <= now
+                and local.date() == now.astimezone(yahoo.NY).date()
+                and local.time() >= time(9, 30)
+                and yahoo._positive(trade["p"])
+            ):
+                result[code.replace(".", "-")] = {
+                    "price": trade["p"],
+                    "time": stamp,
+                    "source": "Alpaca IEX",
+                }
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+    return result

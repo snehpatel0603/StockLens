@@ -31,6 +31,7 @@ export function watchlist(load) {
   dialog.onclose = () => {
     el("password").value = "";
     el("auth-message").textContent = "";
+    el("auth-message").classList.remove("confirmed");
   };
   document.addEventListener("click", (e) => {
     if (!el("profile").contains(e.target)) el("profile").open = false;
@@ -88,7 +89,16 @@ export function watchlist(load) {
             "quote/" + encodeURIComponent(row.dataset.symbol),
           );
           if (id !== generation) return;
+          row.dataset.day = data.as_of || "";
+          row.dataset.close = data.last_close || "";
           const trade = data.quote;
+          if (
+            row.dataset.time &&
+            Date.parse(row.dataset.time) > Date.parse(trade?.time || 0) &&
+            row.dataset.day === row.dataset.previous
+          )
+            continue;
+          row.dataset.time = trade?.time || "";
           const stamp = trade
             ? new Date(trade.time).toLocaleString("en-US", {
                 timeZone: "America/New_York",
@@ -178,10 +188,11 @@ export function watchlist(load) {
       : "Public feeds";
     el("feed-note").textContent =
       (account.alpaca
-        ? "Alpaca · IEX trades or daily closes. "
+        ? "Alpaca · IEX every 5s during market hours. Otherwise, dated closes. "
         : "Public feeds · Quotes may be delayed. ") +
       "Change vs prior close, adjusted for distributions on closing returns.";
     if (account.alpaca) {
+      startLive(send);
       el("provider").href = "https://alpaca.markets/data";
       el("provider").textContent = "Alpaca · Personal";
     }
@@ -191,13 +202,15 @@ export function watchlist(load) {
     e.preventDefault();
     const action = e.submitter?.value || "login";
     run(async () => {
+      message().classList.remove("confirmed");
       const credentials = {
         email: el("email").value,
         password: el("password").value,
       };
       el("password").value = "";
       const result = await send("account/" + action, "POST", credentials);
-      if (result.confirmation) {
+      if (action === "signup" && result.confirmation) {
+        message().classList.add("confirmed");
         message().textContent =
           "Check your email to confirm your account, then sign in.";
         return;
@@ -235,4 +248,107 @@ export function watchlist(load) {
   }, 300000);
   run(init);
   return update;
+}
+
+// Keep display ticks independent of daily report state and model inputs.
+export function startLive(request) {
+  let pending = false,
+    timer,
+    stopped = false;
+  const status = el("live-status");
+  const stamp = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  function reportSymbol() {
+    return el("company").hidden ? "" : el("ticker").textContent;
+  }
+  function notice(text, paused = false) {
+    status.hidden = !text;
+    status.textContent = text;
+    status.classList.toggle("paused", paused);
+  }
+  async function tick() {
+    if (pending || stopped) return;
+    clearTimeout(timer);
+    let delay = 5000;
+    pending = true;
+    try {
+      if (document.hidden) return;
+      const current = reportSymbol();
+      const rows = Array.from(el("saved").rows);
+      const codes = [
+        ...new Set(
+          [current, ...rows.map((row) => row.dataset.symbol)].filter(Boolean),
+        ),
+      ];
+      for (let offset = 0; offset < codes.length; offset += 50) {
+        const batch = codes.slice(offset, offset + 50);
+        const data = await request(
+          "live?symbols=" + encodeURIComponent(batch.join(",")),
+        );
+        if (!data.open) {
+          notice("Market closed · Updates resume at the next session", true);
+          delay = 60000;
+          break;
+        }
+        if (offset === 0 && current && current === reportSymbol()) {
+          const trade = data.trades[current];
+          if (trade) {
+            el("price").textContent = usd(trade.price);
+            el("quote-date").textContent =
+              "Alpaca IEX · " + stamp.format(new Date(trade.time)) + " ET";
+            notice("Checking for trades every 5s");
+          } else notice("No current IEX trade · Checking every 5s", true);
+        }
+        for (const row of rows) {
+          const trade = data.trades[row.dataset.symbol];
+          if (
+            !trade ||
+            !row.isConnected ||
+            Date.parse(row.dataset.time) > Date.parse(trade.time)
+          )
+            continue;
+          row.dataset.time = trade.time;
+          row.dataset.previous = data.previous;
+          row.cells[1].textContent = usd(trade.price);
+          const when = stamp.format(new Date(trade.time)) + " ET";
+          row.querySelector("small").textContent = when;
+          row.title = "Alpaca IEX · " + when;
+          const change = row.cells[2];
+          if (
+            row.dataset.day === data.previous &&
+            Number(row.dataset.close) > 0
+          ) {
+            const delta = trade.price / Number(row.dataset.close) - 1;
+            change.textContent = sign(delta) + pct(delta);
+            change.className = zone(delta);
+          } else {
+            change.textContent = "—";
+            change.className = "";
+          }
+        }
+      }
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        stopped = true;
+        location.reload();
+        return;
+      }
+      notice("Price updates paused · Retrying shortly", true);
+      delay = 15000;
+    } finally {
+      pending = false;
+      if (!stopped) timer = setTimeout(tick, delay);
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tick();
+  });
+  tick();
 }

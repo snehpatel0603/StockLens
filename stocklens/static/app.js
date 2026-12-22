@@ -1,4 +1,4 @@
-import { watchlist } from "./watchlist.js";
+import { watchlist, startLive } from "./watchlist.js";
 import {
   plot,
   metrics,
@@ -37,6 +37,7 @@ if (personal) {
   document.querySelector(".brand").href = "/personal/";
   document.querySelector(".api").textContent = "Public view";
   document.querySelector(".api").href = "/";
+  startLive(api);
   $("provider").textContent = "Alpaca · Personal";
   $("provider").href = "https://alpaca.markets/data";
 }
@@ -137,6 +138,7 @@ async function load(symbol, tryName = false) {
     updateSaved();
     $("exchange").textContent = data.exchange + " · USD";
     $("name").textContent = data.name;
+    $("live-status").hidden = true;
     $("price").textContent = usd(data.quote?.price ?? data.last_close);
     $("quote-date").textContent = data.quote
       ? (data.quote.source || "Regular market") +
