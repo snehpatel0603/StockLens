@@ -225,3 +225,59 @@ def _trades(codes, bucket):
         except (KeyError, ValueError, TypeError, OverflowError):
             continue
     return result
+
+
+def intraday(symbol):
+    """Current session only. Align each completed IEX minute with its end time."""
+    now = datetime.now(UTC)
+    if not regular_session(now):
+        return []
+    return _minutes(
+        yahoo.normalize(symbol).replace("-", "."),
+        now.astimezone(yahoo.NY).date(),
+        int(now.timestamp() // 60),
+    )
+
+
+@lru_cache(maxsize=32)
+def _minutes(code, day, minute):
+    start = datetime.combine(day, time(9, 30), yahoo.NY)
+    end = datetime.fromtimestamp(minute * 60, UTC)
+    if end <= start:
+        return []
+    try:
+        res = yahoo.HTTP.get(
+            URL,
+            headers=_headers(),
+            follow_redirects=False,
+            timeout=5,
+            params={
+                "symbols": code,
+                "timeframe": "1Min",
+                "feed": "iex",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "limit": 500,
+                "sort": "asc",
+            },
+        )
+        res.raise_for_status()
+        points = []
+        for bar in res.json()["bars"].get(code, []):
+            ts = datetime.fromisoformat(bar["t"]) + timedelta(minutes=1)
+            if (
+                start < ts <= end
+                and yahoo._positive(bar["c"])
+                and (not points or ts > points[-1][0])
+            ):
+                points.append((ts, bar["c"]))
+        return points
+    except (
+        httpx.HTTPError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        OverflowError,
+    ):
+        return []

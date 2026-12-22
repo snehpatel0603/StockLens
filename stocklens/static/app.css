@@ -1042,3 +1042,154 @@ footer {
 #live-status.paused {
   color: #ffd396;
 }
+@media (min-width: 961px) {
+  aside {
+    width: 430px;
+    max-width: 43%;
+    padding: 16px;
+  }
+}
+aside :is(th, td) {
+  padding: 10px 3px;
+}
+aside th {
+  font-size: 10px;
+  letter-spacing: 0;
+}
+aside td {
+  font-size: 12px;
+}
+aside td small {
+  font-size: 10px;
+  margin-top: 3px;
+}
+aside td:nth-child(5) small {
+  color: #b9c9fb;
+  font-size: 11px;
+}
+#entry {
+  background: linear-gradient(115deg, #191d3b, #10192c);
+}
+.verdict-grid {
+  display: grid;
+  grid-template-columns: 0.95fr 1.25fr 1.25fr;
+  gap: 16px;
+}
+.verdict-grid > div + div {
+  border-left: 1px solid #33405d;
+  padding-left: 16px;
+}
+#entry .verdict-grid strong {
+  font-size: clamp(17px, 1.5vw, 23px);
+  letter-spacing: -0.55px;
+}
+#entry #signal {
+  font-size: 28px;
+}
+.wait {
+  color: #ffcf82;
+}
+#track {
+  height: 5px;
+  border-radius: 5px;
+  margin: 12px 5px 0;
+  background: linear-gradient(90deg, #639cfb, #ae8bff);
+  position: relative;
+}
+#track i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: white;
+  border-radius: 50%;
+  width: 11px;
+  height: 11px;
+  box-shadow: 0 0 9px #75c9ff;
+}
+#why {
+  padding-left: 18px;
+  margin: 16px 0 0;
+  color: #dbe2f6;
+}
+#why li + li {
+  margin-top: 4px;
+}
+#why li::marker {
+  color: #ab9cff;
+}
+#company-facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#company-facts b {
+  font-size: 19px;
+}
+#event {
+  padding: 4px 10px;
+  background: #252b50;
+  border-radius: 6px;
+  color: #cec7ff;
+  font-size: 13px;
+}
+#all-reasons {
+  color: #d3dbf1;
+}
+#overview .annual {
+  margin: 0;
+}
+#overview .annual summary {
+  font-size: 16px;
+}
+#ranges {
+  flex-wrap: wrap;
+}
+#ranges button {
+  padding: 5px 9px;
+}
+@media (max-width: 1210px) {
+  #company-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .verdict-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .verdict-grid > div:last-child {
+    grid-column: 1/-1;
+    padding-left: 0;
+    border: 0;
+  }
+}
+@media (max-width: 580px) {
+  #entry .verdict-grid strong {
+    font-size: 17px;
+  }
+  .verdict-grid {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .verdict-grid > div + div {
+    border: 0;
+    padding-left: 0;
+  }
+  #entry #signal {
+    font-size: 23px;
+  }
+  #ranges button {
+    padding: 5px 7px;
+  }
+  #quarters :is(td, th) {
+    padding: 9px 3px;
+    font-size: 12px;
+  }
+  #quarters th {
+    white-space: normal;
+  }
+  #company-facts {
+    gap: 8px;
+  }
+  #company-facts > div {
+    padding: 10px;
+  }
+  #company-facts b {
+    font-size: 17px;
+  }
+}

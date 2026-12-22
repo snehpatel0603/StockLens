@@ -1,6 +1,6 @@
 # StockLens
 
-StockLens researches US-listed equities on demand. Enter a ticker or company name to retrieve prices and financial statements from Yahoo Finance. Every model trains on the selected security's own adjusted price history. There is no ticker whitelist, local market database, API key or paid inference service.
+StockLens is a one-page US stock research dashboard. Search a company or ticker to see a decision, a pullback range, a live or historical chart, valuation, earnings and annualized returns. The verified owner's price feed uses Alpaca and public sessions use the configured public providers.
 
 ## Run
 
@@ -17,6 +17,22 @@ On Windows PowerShell, replace the first two lines with `py -3.12 -m venv .venv`
 
 Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
 
+## Decision dashboard
+
+The dashboard loads daily history and owner-only IEX minute bars through `/api/dashboard/{symbol}`. It adds the most recent intraday trade to the chart and updates the active minute as trades arrive. The quote and watchlist use the same feed. Prices can differ from other exchanges. The price graph, the annualized return series and the daily trend inputs retain their labeled adjustment basis. Live trades never enter model training.
+
+The separate `/api/facts/{symbol}` request reads [Stock Analysis](https://stockanalysis.com/) for company metrics and the published 52-week trading range, [Finviz](https://finviz.com/) for quarterly EPS and fallback metrics, and [Nasdaq](https://www.nasdaq.com/) for fallback EPS. Results are cached in memory for up to 30 minutes. Source pages may change or block requests. Snapshot ratios and dividends are not recalculated on every tick. Providers may differ on forward periods and adjusted earnings. Check provider terms before redistributing data. Missing figures remain blank. A last report date is labeled separately from a future date.
+
+- **Buy** requires at least 200 consecutive sessions, a price and 50-day average above the 200-day average, growing revenue and EPS, positive P/E ratios with forward P/E at most 30 and at most 110% of trailing P/E, and four recent comparisons with at least two beats and no more than one miss. Price must lie inside the buying range and more than 2% away from either annual extreme. A known upcoming report within seven days pauses a Buy.
+- **No Buy** flags a failed trend, nonpositive trailing EPS, falling sales and EPS together, or at least three recent misses. The red range is a price reference only.
+- **Wait** covers mixed signals and insufficient evidence for Buy. Stale daily history overrides all verdicts. Dividend yield and market capitalization give context. A high yield is not automatically good and a company can grow profits while its market value falls.
+
+The range divides and multiplies the mean of 20 closes by one plus half the sample standard deviation of 20 daily returns. It requires 21 consecutive observations. This is a rule of thumb, not an estimate of intrinsic value. These thresholds have not been validated as a trading strategy. Run `node tests/decision.mjs` on Node 24 for the screen checks.
+
+## Advanced research API
+
+The original `/api/research/{symbol}` endpoint remains available for the following analyses. The dashboard skips training and simulations to reduce latency.
+
 | Section | What to inspect |
 | --- | --- |
 | Overview | Last quote and completed close, price history, annualized 1–10 year adjusted returns, missing dates and drawdown |
@@ -26,7 +42,7 @@ Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a 
 
 ### Closing entry screen
 
-The overview shows a technical buy candidate only when the last completed close and the 50-session average both exceed the 200-session average, and the close lies within the pullback zone. Divide and multiply the 20-session average by 1 + half the sample standard deviation of the last 20 daily returns. Clip the lower limit to the 200-session average. Only prices strictly above that trend qualify. A broken trend, stale data or fewer than 200 consecutive sessions cannot generate a buy. Levels use the analysis series rebased to the closing price. This screen does not use intraday quotes or the editable DCF range.
+The advanced API returns a technical buy candidate only when the last completed close and the 50-session average both exceed the 200-session average, and the close lies within the pullback zone. Divide and multiply the 20-session average by 1 + half the sample standard deviation of the last 20 daily returns. Clip the lower limit to the 200-session average. Only prices strictly above that trend qualify. A broken trend, stale data or fewer than 200 consecutive sessions cannot generate a buy. Levels use the analysis series rebased to the closing price. This screen does not use intraday quotes or the editable DCF range.
 
 The historical replay enters at the next close, holds for 21 sessions, skips overlapping positions and deducts 0.10% per side. The sample is descriptive and has no independent validation as a strategy. ML forecasts are separate. See [the forecast protocol](MODEL.md) for the five-session and 21-session comparisons. The [Claude trading skills](https://github.com/tradermonty/claude-trading-skills) informed the review of trend and backtest practices. No third-party skill executes in the app.
 
@@ -53,7 +69,7 @@ Nasdaq history can lag by a session and is limited to about ten years. The app d
 
 When a hosting network receives a 403 for a keyless feed, StockLens pauses that source for 15 minutes. Company search and history use separate sources, so a successful search does not guarantee that a report is available. For broader coverage during hosted outages, configure a server-side Tiingo or EODHD credential with suitable data rights. Check service logs for the provider name and HTTP status. Verify the deployed service tracks the release branch and test `/api/research/MSFT` after deployment.
 
-Enter uppercase tickers directly to skip name search. No prices are fetched on a blank landing page or as you type.
+Enter uppercase tickers directly to skip name search. Signed-in watchlists request prices automatically. Search does not fetch prices as you type.
 
 Fallback reports use one end-of-day feed for the entire period. For Tiingo and EODHD the chart rebases adjusted prices to the final close to avoid plotting raw splits. Automatic DCF is disabled on backup data without verified split information. Manual scenarios remain available. The app returns to Yahoo on the next request after the chart cache and cooldown expire. Caches and cooldowns are per process.
 

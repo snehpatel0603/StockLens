@@ -1,3 +1,4 @@
+import { watchFacts } from "./facts.js";
 // The browser holds only an HttpOnly session cookie. Saved symbols live in Postgres.
 const el = (id) => document.getElementById(id);
 async function send(path, method = "GET", body) {
@@ -156,6 +157,7 @@ export function watchlist(load) {
       row.insertCell().append(open, when);
       row.insertCell().textContent = "…";
       row.insertCell().textContent = "—";
+      watchFacts(row);
       const remove = document.createElement("button");
       remove.textContent = "×";
       remove.setAttribute("aria-label", "Remove " + symbol);
@@ -188,9 +190,9 @@ export function watchlist(load) {
       : "Public feeds";
     el("feed-note").textContent =
       (account.alpaca
-        ? "Alpaca · IEX every 5s during market hours. Otherwise, dated closes. "
+        ? "IEX · 5s during market hours. "
         : "Public feeds · Quotes may be delayed. ") +
-      "Change vs prior close, adjusted for distributions on closing returns.";
+      "52W low and high. EPS vs estimates, newest first. ↑ Beat · = Met · ↓ Miss. Dates below symbols are earnings dates.";
     if (account.alpaca) {
       startLive(send);
       el("provider").href = "https://alpaca.markets/data";
@@ -303,6 +305,11 @@ export function startLive(request) {
             el("price").textContent = usd(trade.price);
             el("quote-date").textContent =
               "Alpaca IEX · " + stamp.format(new Date(trade.time)) + " ET";
+            document.dispatchEvent(
+              new CustomEvent("stock-trade", {
+                detail: { symbol: current, trade },
+              }),
+            );
             notice("Checking for trades every 5s");
           } else notice("No current IEX trade · Checking every 5s", true);
         }

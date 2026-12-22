@@ -48,7 +48,13 @@ def quote(market):
     }
 
 
-def report(market: yahoo.Market, horizon: int = 252, risk_free_rate: float = 0.0):
+def report(
+    market: yahoo.Market,
+    horizon: int = 252,
+    risk_free_rate: float = 0.0,
+    *,
+    dashboard=False,
+):
     summary = quote(market)
     if not market.rows:
         return {**summary, "status": "awaiting_close"}
@@ -62,6 +68,30 @@ def report(market: yahoo.Market, horizon: int = 252, risk_free_rate: float = 0.0
     adjusted = np.array([r[2] for r in market.rows])
     complete = adjusted[start:]
     latest_days = days[start:]
+    history = [(day, close) for day, close, _ in market.rows]
+    if market.source != "Yahoo Finance" and market.return_basis == "total":
+        # Backup raw prices span splits. Rebase total returns to the last close instead.
+        history = [
+            (day, adj / adjusted[-1] * summary["last_close"])
+            for day, _, adj in market.rows
+        ]
+    base = {
+        **summary,
+        "status": "ok",
+        "history": history,
+        "quality": {
+            **audit,
+            "rows": len(days),
+            "contiguous_rows": len(complete),
+            "analysis_start": latest_days[0],
+            "invalid_bars": market.incomplete,
+            "splits": market.splits,
+            "dividends": market.dividends,
+        },
+        "annualized": {i: annualized(days, adjusted, i) for i in range(1, 11)},
+    }
+    if dashboard:
+        return base
     digest = hashlib.sha256(json.dumps(market.rows, default=str).encode()).hexdigest()
     info = yahoo.cash_flow(market)
     scenario = None
@@ -75,28 +105,9 @@ def report(market: yahoo.Market, horizon: int = 252, risk_free_rate: float = 0.0
         )
         scenario = valuation.calculate(assumptions, summary["last_close"])
 
-    history = [(day, close) for day, close, _ in market.rows]
-    if market.source != "Yahoo Finance" and market.return_basis == "total":
-        # Backup raw prices span splits. Rebase total returns to the last close instead.
-        history = [
-            (day, adj / adjusted[-1] * summary["last_close"])
-            for day, _, adj in market.rows
-        ]
     return {
-        **summary,
-        "status": "ok",
+        **base,
         "snapshot_id": digest,
-        "history": history,
-        "quality": {
-            **audit,
-            "rows": len(days),
-            "contiguous_rows": len(complete),
-            "analysis_start": latest_days[0],
-            "invalid_bars": market.incomplete,
-            "splits": market.splits,
-            "dividends": market.dividends,
-        },
-        "annualized": {i: annualized(days, adjusted, i) for i in range(1, 11)},
         "entry": entry.assess(
             complete,
             summary["last_close"],

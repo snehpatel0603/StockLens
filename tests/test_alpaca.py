@@ -190,3 +190,32 @@ def test_live_batch_uses_iex_and_filters_bad_trades(setup, monkeypatch):
         assert list(data["trades"]) == ["BRK-B"]
         assert data["trades"]["BRK-B"]["price"] == 480
     alpaca._trades.cache_clear()
+
+
+def test_intraday_excludes_unfinished_minutes(setup, monkeypatch):
+    from datetime import date
+
+    def bars(req):
+        assert req.url.params["timeframe"] == "1Min"
+        assert req.url.params["feed"] == "iex"
+        assert req.url.params["symbols"] == "MSFT"
+        return httpx.Response(
+            200,
+            json={
+                "bars": {
+                    "MSFT": [
+                        {"t": "2025-01-14T13:59:00Z", "c": 94},
+                        {"t": "2025-01-14T14:30:00Z", "c": 101},
+                        {"t": "2025-01-14T14:31:00Z", "c": 102},
+                    ]
+                }
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(bars)) as http:
+        monkeypatch.setattr(yahoo, "HTTP", http)
+        end = datetime(2025, 1, 14, 14, 31, tzinfo=UTC)
+        assert alpaca._minutes(
+            "MSFT", date(2025, 1, 14), int(end.timestamp() // 60)
+        ) == [(end, 101)]
+    alpaca._minutes.cache_clear()
