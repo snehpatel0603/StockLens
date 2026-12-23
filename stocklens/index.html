@@ -386,6 +386,7 @@
                   <small id="news-time"></small>
                 </div>
                 <div id="news-lists"></div>
+                <section id="filings"></section>
                 <details>
                   <summary>How news affects the decision</summary>
                   <p>
@@ -420,6 +421,45 @@
                 <div class="line" id="change"></div>
                 <div id="chart"></div>
                 <small id="basis"></small>
+              </article>
+              <article id="outlook">
+                <div class="line spread">
+                  <h2>Return forecast</h2>
+                  <span class="tag">Experimental</span>
+                </div>
+                <p id="forecast-status" role="status"></p>
+                <div id="forecast-cards"></div>
+                <details id="forecast-details" hidden>
+                  <summary>How accurate were these forecasts?</summary>
+                  <div class="scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Horizon</th>
+                          <th>Model error</th>
+                          <th>No-change error</th>
+                          <th>Non-overlapping periods</th>
+                        </tr>
+                      </thead>
+                      <tbody id="forecast-errors"></tbody>
+                    </table>
+                  </div>
+                  <p>
+                    Lower average absolute error is better. Errors use
+                    overlapping historical forecasts. The last column counts how
+                    many periods fit without overlap. Fewer than 10 gives
+                    limited evidence.
+                  </p>
+                  <p id="forecast-inputs"></p>
+                  <p>
+                    LightGBM and XGBoost estimate returns from the last close.
+                    Dates roll forward to the next trading day. The range uses
+                    the middle 80% of previous forecast errors. Upside odds use
+                    past errors with extra weight on 50% for short histories.
+                    Neither is guaranteed. These forecasts do not change the
+                    Buy, Wait or No Buy decision.
+                  </p>
+                </details>
               </article>
               <article>
                 <h2>Valuation &amp; growth</h2>
