@@ -117,7 +117,13 @@ export function assess(data, facts, price, now = Date.now()) {
         : cautions.length
           ? "Wait"
           : "Buy";
-  return { verdict, range, reasons: [...stops, ...cautions, ...positives] };
+  return {
+    verdict,
+    range,
+    positives,
+    concerns: [...stops, ...cautions],
+    reasons: [...stops, ...cautions, ...positives],
+  };
 }
 
 // Sentiment is a downside check only. Never change the price range.

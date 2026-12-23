@@ -1397,3 +1397,54 @@ aside td:nth-child(5) small {
 #ledger-signals:empty {
   display: none;
 }
+#brief {
+  background: linear-gradient(120deg, #191e38, #10192c);
+}
+#brief-mode,
+#brief-points button {
+  color: #b7afff;
+}
+#brief-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 18px;
+  margin: 16px 0;
+}
+#brief-points p {
+  margin-bottom: 5px;
+}
+#brief-points section,
+#brief-evidence {
+  overflow-wrap: anywhere;
+}
+#brief-points button {
+  white-space: normal;
+  font-size: 12px;
+  padding: 2px 0;
+  text-align: left;
+}
+#brief-evidence {
+  color: var(--muted);
+  font-size: 14px;
+  padding-left: 20px;
+}
+#brief-evidence li {
+  padding: 5px;
+}
+#brief-evidence li:focus {
+  color: var(--ink);
+  outline: 1px solid var(--accent);
+}
+.brief-actions {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+#brief-generate {
+  border-radius: 9px;
+  background: #b4abff;
+  color: #101129;
+  padding: 9px 15px;
+  font-size: 14px;
+}

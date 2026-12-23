@@ -117,6 +117,7 @@ export async function renderForecast(api, data, active) {
     ". Historical earnings may include revisions.";
   el("forecast-details").hidden = false;
   scorecard(report);
+  return report;
 }
 
 function table(id, head, rows) {

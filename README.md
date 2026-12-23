@@ -17,6 +17,14 @@ On Windows PowerShell, replace the first two lines with `py -3.12 -m venv .venv`
 
 Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
 
+## Research brief
+
+Look below the assessment for **Research brief**. The default summary combines company checks, financial headline classification, ranked reporting, earnings dates, disclosures and backtest context when available. Select a numbered citation to jump to the evidence.
+
+On a compatible device and secure origin, choose **Explain with AI** to generate a plain-English explanation using the browser's built-in [Prompt API](https://developer.chrome.com/docs/ai/prompt-api). The browser may first offer **Download & explain** for a model of several GB. Availability depends on browser version, hardware, free storage and local policy. StockLens never starts the model download automatically. This integration needs no AI provider key, inference server or subscription. The browser receives only the selected research evidence for generation. StockLens sends no prompts to an external AI service and does not save generated text to the prediction ledger.
+
+The standard summary remains available if the browser has no compatible model, generation fails, or output validation fails. Citations identify inputs, not proof of correctness. The explanation cannot change a decision, price, buying range, forecast or score. Run `node tests/brief.mjs` and `node tests/decision.mjs` with Node 24 for the JS tests. The model interface is simulated in automated tests.
+
 ## Forecasts and insider activity
 
 After a search, open **Return forecast** below the price chart. The 7-, 30- and 90-day estimates use the latest completed close. Expand the comparison to see whether the ensemble beat a flat forecast and how much history is available. The experiment does not change the Buy, Wait or No Buy screen. See [the protocol and limitations](MODEL.md#calendar-forecasts-on-the-dashboard).
