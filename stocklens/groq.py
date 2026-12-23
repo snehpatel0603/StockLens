@@ -14,8 +14,8 @@ import httpx
 from . import company, disclosures, public_news, yahoo
 
 URL = "https://api.groq.com/openai/v1/chat/completions"
-MODEL = "llama-3.3-70b-versatile"
-ALTERNATE = "openai/gpt-oss-120b"
+MODEL = "openai/gpt-oss-120b"
+ALTERNATE = "llama-3.3-70b-versatile"
 _gate = Lock()
 _cache = OrderedDict()
 _calls = deque()
@@ -162,7 +162,7 @@ def generate(symbol, rows, key, model=MODEL):
             {"role": "user", "content": json.dumps(body, ensure_ascii=False)},
         ],
     }
-    if model == ALTERNATE:
+    if model == "openai/gpt-oss-120b":
         payload.update(reasoning_effort="low", max_completion_tokens=1536)
     _calls.append(monotonic())
     res = httpx.post(
@@ -209,7 +209,7 @@ def report(symbol):
     try:
         now = monotonic()
         prior = _cache.get(symbol)
-        if prior and now - prior[0] < 600:
+        if prior and now - prior[0] < (600 if prior[2]["status"] == "ok" else 60):
             return prior[2]
         cached = prior[2] if prior and now - prior[0] < 3600 else fallback
         if not capacity(now):
