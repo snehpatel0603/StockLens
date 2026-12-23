@@ -1,0 +1,297 @@
+"""First-issued forecast ledger. No browser-provided prices, labels or identity."""
+
+import logging
+import os
+from datetime import UTC, datetime, timedelta
+from statistics import mean, stdev
+from threading import Lock
+from time import monotonic
+
+import httpx
+
+from . import (
+    accounts,
+    alpaca,
+    company,
+    feeds,
+    news,
+    public_data,
+    public_news,
+    sessions,
+    yahoo,
+)
+
+VERSION = "calendar-v2"
+_log = logging.getLogger("uvicorn.error")
+_gate = Lock()
+_next = 0
+
+
+def enabled():
+    return bool(accounts.settings() and os.getenv("STOCKLENS_TRACKER_KEY"))
+
+
+def rpc(operation, payload):
+    url, key = accounts.settings()
+    response = accounts.HTTP.post(
+        url + "/rest/v1/rpc/stocklens_tracker",
+        headers={
+            "apikey": key,
+            "x-stocklens-tracker": os.environ["STOCKLENS_TRACKER_KEY"],
+        },
+        json={"operation": operation, "payload": payload},
+        timeout=5,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def screen(snapshot, f, now):
+    """Mirror the dashboard's financial rules at the anchor close, before news."""
+    prices = [r[2] for r in snapshot.rows[-200:]]
+    price = snapshot.rows[-1][1]
+    prices = [v / prices[-1] * price for v in prices]
+    rows = f.get("quarters", [])
+    results = [
+        r["actual"] - r["estimate"]
+        for r in rows
+        if r.get("actual") is not None and r.get("estimate") is not None
+    ]
+    fresh = bool(rows and (now - rows[0]["date"]).days <= 150)
+    misses = sum(x < 0 for x in results)
+    growth = (f.get("eps_growth") or 0, f.get("revenue_growth") or 0)
+    if (
+        price <= mean(prices)
+        or mean(prices[-50:]) <= mean(prices)
+        or (f.get("eps") is not None and f["eps"] <= 0)
+        or max(growth) < 0
+        or (fresh and misses >= 3)
+    ):
+        return "No Buy"
+    pe, forward = f.get("pe") or 0, f.get("forward") or 0
+    high, low = f.get("high") or 0, f.get("low") or 0
+    event = f.get("earnings_date")
+    if (
+        not f.get("as_of")
+        or (now - f["as_of"]).days > 7
+        or min(growth) <= 0
+        or not fresh
+        or len(results) != 4
+        or sum(x > 0 for x in results) < 2
+        or misses > 1
+        or not (0 < forward <= min(30, pe * 1.1))
+        or not (0 < low * 1.02 < price < high * 0.98)
+        or (event and 0 <= (event - now).days <= 7)
+    ):
+        return "Wait"
+    scale = 1 + stdev(prices[i] / prices[i - 1] - 1 for i in range(-20, 0)) / 2
+    center = mean(prices[-20:])
+    return "Buy" if center / scale <= price <= center * scale else "Wait"
+
+
+def verdict(snapshot):
+    f = company.facts(snapshot.symbol)
+    decision = screen(snapshot, f, datetime.now(yahoo.NY).date())
+    if decision == "Buy":
+        provider = news if snapshot.source.startswith("Alpaca ") else public_news
+        info = provider.report(snapshot.symbol)
+        if any(info[k].get("pause") for k in ("company", "market")):
+            return "Wait"
+    return decision
+
+
+def summary(rows):
+    completed = [r for r in rows if r["actual"] is not None]
+    pending = [r for r in rows if r["actual"] is None]
+    metrics = []
+    for h in (7, 30, 90):
+        sample = [r for r in completed if r["horizon"] == h]
+        if not sample:
+            continue
+        matched = [r for r in sample if r["spy"] is not None]
+        metrics.append(
+            {
+                "days": h,
+                "count": len(sample),
+                "accuracy": mean(
+                    (r["probability"] > 0.5) == (r["actual"] > 0) for r in sample
+                ),
+                "mae": mean(abs(r["actual"] - r["estimate"]) for r in sample),
+                "flat_mae": mean(abs(r["actual"]) for r in sample),
+                "brier": mean(
+                    (r["probability"] - (r["actual"] > 0)) ** 2 for r in sample
+                ),
+                "matched": len(matched),
+                "excess": mean(r["actual"] - r["spy"] for r in matched)
+                if matched
+                else None,
+            }
+        )
+    signals = []
+    for label in ("Buy", "Wait", "No Buy"):
+        values = [r["actual"] for r in completed if r["verdict"] == label]
+        if values:
+            signals.append(
+                {
+                    "label": label,
+                    "count": len(values),
+                    "hits": sum(
+                        v > 0.02
+                        if label == "Buy"
+                        else v < -0.02
+                        if label == "No Buy"
+                        else abs(v) <= 0.02
+                        for v in values
+                    ),
+                }
+            )
+    return {
+        "status": "ok",
+        "version": VERSION,
+        "pending": len(pending),
+        "completed": len(completed),
+        "next": min((r["target"] for r in pending), default=None),
+        "metrics": metrics,
+        "signals": signals,
+        "latest": [
+            {
+                k: r[k]
+                for k in (
+                    "origin",
+                    "target",
+                    "horizon",
+                    "estimate",
+                    "verdict",
+                    "actual",
+                    "spy",
+                    "issued",
+                )
+            }
+            for r in pending[:3] + completed[:6]
+        ],
+    }
+
+
+def record(snapshot, report):
+    if not enabled():
+        return {"status": "disabled"}
+    payload = {
+        "symbol": snapshot.symbol,
+        "source": snapshot.source,
+        "basis": snapshot.return_basis,
+        "version": VERSION,
+        "origin": report["as_of"].isoformat(),
+        "close": report["close"],
+        "forecasts": [
+            {
+                "days": r["days"],
+                "target": r["target"].isoformat(),
+                "estimated_return": r["estimated_return"],
+                "positive_probability": r["positive_probability"],
+            }
+            for r in report["forecasts"]
+            if r["status"] == "ok"
+        ],
+    }
+    try:
+        payload["verdict"] = verdict(snapshot)
+        rows = rpc("record", payload)
+        if not any(r["origin"] == payload["origin"] for r in rows):
+            return {"status": "unavailable"}
+        return summary(rows)
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, yahoo.ProviderError):
+        _log.warning("Forecast tracking unavailable")
+        return {"status": "unavailable"}
+
+
+def realized(snapshot, item):
+    if (
+        not snapshot
+        or snapshot.source != item["source"]
+        or snapshot.return_basis != item["basis"]
+        or snapshot.symbol != item["symbol"]
+    ):
+        return None
+    values = {d.isoformat(): v for d, _, v in snapshot.rows}
+    if item["origin"] in values and item["target"] in values:
+        # Use the same adjustment vintage at both endpoints, including across splits.
+        return values[item["target"]] / values[item["origin"]] - 1
+    return None
+
+
+def benchmark(spy, dividends, item):
+    start, end = item["origin"], item["target"]
+    if start not in spy or end not in spy:
+        return None
+    growth = spy[end] / spy[start]
+    if item["basis"] == "total":
+        if dividends is None:
+            return None
+        for day, value in dividends.items():
+            if start < day <= end:
+                if day not in spy:
+                    return None
+                growth *= 1 + value / spy[day]
+    return growth - 1
+
+
+def spy_series(now):
+    snapshot = public_data.delayed_market("SPY", now)
+    if not snapshot:
+        return {}, None
+    prices = {d.isoformat(): v for d, _, v in snapshot.rows}
+    chart = public_data.daily_chart("SPY") or {}
+    dividends = {}
+    for event in chart.get("chartEvents", []):
+        if event.get("eventType") == "chartEvent/dividends":
+            day = yahoo._day(event["dateTimestamp"]).isoformat()
+            dividends[day] = float(event["ordinary"]) + float(event.get("special") or 0)
+    return prices, dividends or None
+
+
+def load(symbol, source, now):
+    if source.startswith("Alpaca "):
+        return alpaca.market(symbol)
+    if source == "Finviz":
+        return public_data.delayed_market(symbol, now)
+    if source == "Nasdaq":
+        return public_data.market(symbol, now)
+    return feeds.market(symbol)
+
+
+def settle():
+    """Run a bounded batch with no caller-supplied symbols or prices."""
+    global _next
+    if not enabled() or not _gate.acquire(blocking=False):
+        return
+    try:
+        if monotonic() < _next:
+            return
+        _next = monotonic() + 900
+        now = datetime.now(UTC)
+        through = sessions.latest_close(now - timedelta(minutes=30))
+        due = rpc("due", {"through": through.isoformat()})
+        if not due:
+            return
+        prices, dividends = spy_series(now)
+        snapshots = {}
+        results = []
+        for item in due:
+            key = item["symbol"], item["source"]
+            if item["actual"] is None and key not in snapshots:
+                try:
+                    snapshots[key] = load(*key, now)
+                except yahoo.ProviderError:
+                    snapshots[key] = None
+            results.append(
+                {
+                    "id": item["id"],
+                    "actual": realized(snapshots.get(key), item),
+                    "spy": benchmark(prices, dividends, item),
+                }
+            )
+        rpc("settle", {"results": results})
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, yahoo.ProviderError):
+        _log.warning("Forecast scoring unavailable")
+    finally:
+        _gate.release()

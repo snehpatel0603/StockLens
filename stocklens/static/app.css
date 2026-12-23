@@ -1387,3 +1387,13 @@ aside td:nth-child(5) small {
     flex-direction: column;
   }
 }
+#ledger-status {
+  color: var(--muted);
+  margin-top: 10px;
+}
+#scorecard .scroll {
+  max-width: 100%;
+}
+#ledger-signals:empty {
+  display: none;
+}

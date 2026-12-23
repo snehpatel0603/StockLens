@@ -12,6 +12,7 @@ export async function renderForecast(api, data, active) {
   const status = el("forecast-status"),
     cards = el("forecast-cards"),
     errors = el("forecast-errors");
+  el("scorecard").hidden = true;
   cards.replaceChildren();
   errors.replaceChildren();
   el("forecast-details").hidden = true;
@@ -91,6 +92,7 @@ export async function renderForecast(api, data, active) {
     for (const v of [
       f.days + " days",
       pct(test.mae),
+      pct(test.original_mae),
       pct(test.flat_mae),
       test.nonoverlapping,
     ])
@@ -114,4 +116,104 @@ export async function renderForecast(api, data, active) {
     ].join(", ") +
     ". Historical earnings may include revisions.";
   el("forecast-details").hidden = false;
+  scorecard(report);
+}
+
+function table(id, head, rows) {
+  const root = el(id);
+  root.replaceChildren();
+  if (!rows.length) return;
+  const t = add(root, "table", "");
+  const tr = t.createTHead().insertRow();
+  for (const title of head) add(tr, "th", title);
+  const body = t.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    for (const v of values) add(row, "td", v);
+  }
+}
+
+function scorecard(report) {
+  const t = report.tracking;
+  if (!t || t.status === "disabled") return;
+  el("scorecard").hidden = false;
+  el("ledger-details").hidden = t.status !== "ok";
+  el("ledger-metrics").replaceChildren();
+  el("ledger-signals").textContent = "";
+  el("ledger-count").textContent = "";
+  if (t.status !== "ok") {
+    el("ledger-status").textContent =
+      "Saving this forecast could not be confirmed. Please try again later.";
+    return;
+  }
+  el("ledger-count").textContent =
+    t.completed + " scored · " + t.pending + " pending";
+  el("ledger-status").textContent =
+    report.symbol +
+    " · " +
+    report.source +
+    " · Past year. " +
+    (t.completed
+      ? "Results use recorded forecasts only. "
+      : "No outcomes yet. ") +
+    (t.next ? "Earliest pending close " + t.next + "." : "");
+  table(
+    "ledger-metrics",
+    [
+      "Horizon",
+      "Scored",
+      "Direction correct",
+      "Avg. error",
+      "Flat error",
+      "Excess vs SPY",
+      "Matched",
+    ],
+    t.metrics.map((r) => [
+      r.days + " days",
+      r.count,
+      pct(r.accuracy),
+      pct(r.mae),
+      pct(r.flat_mae),
+      pct(r.excess),
+      r.matched,
+    ]),
+  );
+  el("ledger-signals").textContent = t.signals
+    .map(
+      (s) =>
+        s.label +
+        " " +
+        s.hits +
+        "/" +
+        s.count +
+        " hits (" +
+        pct(s.hits / s.count) +
+        ")",
+    )
+    .join(" · ");
+  table(
+    "ledger-history",
+    [
+      "Issued (ET)",
+      "Base close",
+      "Target",
+      "Screen",
+      "Forecast",
+      "Actual",
+      "SPY",
+    ],
+    t.latest.map((r) => [
+      new Date(r.issued).toLocaleString("en-US", {
+        timeZone: "America/New_York",
+        dateStyle: "short",
+        timeStyle: "short",
+      }),
+      r.origin,
+      r.target,
+      r.verdict || "—",
+      pct(r.estimate),
+      r.actual == null ? "Pending" : pct(r.actual),
+      pct(r.spy),
+    ]),
+  );
 }

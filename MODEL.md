@@ -12,9 +12,23 @@ An equal-weight ensemble fits 24 depth-two regression trees each in LightGBM and
 
 ### Calendar backtest
 
+Version `calendar-v2` shrinks the equal-weight tree estimate toward zero. The initial tree weight is 15%. With at least 30 earlier scored origins whose outcomes are fully known, compute the mean reduction in absolute error versus zero from the original ensemble. Divide by the standard deviation of that reduction scaled by the square root of the approximate holding period in sessions divided by the sample size. Add 0.15 times this ratio to the initial weight and clip to 5–75%. This is a conservative heuristic, not a significance test. The latest fit uses mature errors only. Compare current, original and no-change MAE over identical windows.
+
 After the first 96 labels have matured, split the remaining eligible forecast dates into five consecutive blocks. Before each block train only on outcomes ending strictly before its first date. Freeze the models for that block. Refit for the latest close using only labels ending strictly before it. No tuning uses test results.
 
-For each origin, add previously matured out-of-sample residuals to the point forecast. The middle 80% is a historical error range. Positive-return odds count the fraction above zero, adding a smoothing weight of 5/7 times the horizon to each side to reduce overconfidence from overlapping observations. This heuristic cannot guarantee calibrated probabilities. Scoring starts after 30 matured residuals and requires 10 scored observations. Report mean absolute return error against a zero-return baseline and the Brier score for positive returns. Observations overlap. A separate count greedily selects disjoint return periods and the UI flags fewer than ten. This comparison does not measure profitability.
+For each origin, add previously matured out-of-sample residuals to the point forecast. The middle 80% is a historical error range. Positive-return odds count the fraction above zero, adding a smoothing weight of 5/7 times the horizon to each side to reduce overconfidence from overlapping observations. The published odds retain one quarter of the smoothed deviation from 50% because earlier reliability was weak. This heuristic cannot guarantee calibrated probabilities. Scoring starts after 30 matured residuals and requires 10 scored observations. Report mean absolute return error against a zero-return baseline and the Brier score for positive returns. Observations overlap. A separate count greedily selects disjoint return periods and the UI flags fewer than ten. This comparison does not measure profitability.
+
+### Historical comparison on December 23, 2026
+
+On the initial twelve Finviz series (AAPL, AMD, COST, DIS, F, JNJ, JPM, KO, META, MSFT, NVDA, XOM), the revised estimate had lower mean absolute error than the original in 27 of 36 symbol and horizon pairs. It beat zero in 18. Eight additional companies (CAT, CVX, IBM, MCD, ORCL, PFE, V, WMT) were reserved for a separate return-error check. The revised estimate beat the original in 21 of 24 comparisons and zero in 9. The table averages each company's MAE equally across these eight. This comparison concerns point forecasts only. It does not validate directional odds or future performance.
+
+| Horizon | Original MAE | Revised MAE | Flat MAE |
+| --- | ---: | ---: | ---: |
+| 7 days | 3.75% | 3.54% | 3.54% |
+| 30 days | 8.54% | 7.63% | 7.51% |
+| 90 days | 17.16% | 14.16% | 13.03% |
+
+The additional companies share market dates with the initial sample. The results are historical, with few non-overlapping 90-day periods. Data vendors revise history, and the dashboard's rolling estimates will change. The separate track record starts at issuance without backfilled wins.
 
 ## Trading-session experiments on the research API
 

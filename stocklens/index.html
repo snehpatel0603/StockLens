@@ -430,13 +430,14 @@
                 <p id="forecast-status" role="status"></p>
                 <div id="forecast-cards"></div>
                 <details id="forecast-details" hidden>
-                  <summary>How accurate were these forecasts?</summary>
+                  <summary>Historical backtest · Compare errors</summary>
                   <div class="scroll">
                     <table>
                       <thead>
                         <tr>
                           <th>Horizon</th>
-                          <th>Model error</th>
+                          <th>Current model</th>
+                          <th>Original model</th>
                           <th>No-change error</th>
                           <th>Non-overlapping periods</th>
                         </tr>
@@ -452,12 +453,41 @@
                   </p>
                   <p id="forecast-inputs"></p>
                   <p>
-                    LightGBM and XGBoost estimate returns from the last close.
+                    StockLens blends the LightGBM and XGBoost estimate with a
+                    flat forecast. Only past results determine their weights.
                     Dates roll forward to the next trading day. The range uses
                     the middle 80% of previous forecast errors. Upside odds use
-                    past errors with extra weight on 50% for short histories.
+                    past errors and lean toward 50% to limit overconfidence.
                     Neither is guaranteed. These forecasts do not change the
                     Buy, Wait or No Buy decision.
+                  </p>
+                </details>
+              </article>
+              <article id="scorecard" hidden>
+                <div class="line spread">
+                  <h2>Forecast track record</h2>
+                  <span id="ledger-count" class="tag"></span>
+                </div>
+                <p id="ledger-status"></p>
+                <div class="scroll" id="ledger-metrics"></div>
+                <p id="ledger-signals"></p>
+                <details id="ledger-details">
+                  <summary>First forecasts and outcomes</summary>
+                  <div id="ledger-history" class="scroll"></div>
+                  <p>
+                    Only the first forecast per close is scored. Returns run
+                    from that close to the target close, so they can include
+                    movement before the forecast was issued. SPY tracks the
+                    S&amp;P 500. Excess return compares the stock with SPY over
+                    matching dates.
+                  </p>
+                  <p>
+                    Direction compares the chance of gain with 50%. The recorded
+                    screen uses the anchor close and available company and news
+                    data at issue. It can differ from the live screen. A Buy
+                    counts as a hit above +2%, No Buy below −2%, and Wait within
+                    ±2%. Screen scores pool horizons. Overlapping windows are
+                    related.
                   </p>
                 </details>
               </article>
