@@ -240,3 +240,22 @@ def test_unusable_generation_retries_once(key, monkeypatch):
     monkeypatch.setattr(groq.httpx, "post", post)
     assert groq.report("ABC")["model"] == groq.ALTERNATE
     assert calls == [groq.MODEL, groq.ALTERNATE]
+
+
+def test_transient_failure_recovers_after_one_minute(key, monkeypatch):
+    calls = []
+
+    def post(url, **opts):
+        payload = opts["json"]
+        assert payload["model"] == "openai/gpt-oss-120b"
+        assert payload["reasoning_effort"] == "low"
+        calls.append(1)
+        return httpx.Response(503) if len(calls) == 1 else response()
+
+    monkeypatch.setattr(groq.httpx, "post", post)
+    assert groq.report("ABC")["status"] == "unavailable"
+    key[0] += 59
+    assert groq.report("ABC")["status"] == "unavailable"
+    key[0] += 1
+    assert groq.report("ABC")["status"] == "ok"
+    assert len(calls) == 2
