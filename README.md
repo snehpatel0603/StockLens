@@ -25,6 +25,18 @@ After a search, open **Return forecast** below the price chart. The 7-, 30- and 
 
 The Docker image includes the OpenMP runtime. On a minimal Linux host install libgomp1 if absent. On macOS LightGBM may require libomp. The CPU models use no paid inference API.
 
+## Forecast track record
+
+StockLens records the first calendar forecast requested per symbol, provider, return basis, model version, anchor close and horizon. Repeating a search cannot revise that record. The dashboard shows the past year for the current series. No email, session token, watchlist or account ID is stored. Reports use the same verified owner check as the price feed. Public and personal series remain separate.
+
+The first outcomes appear after the target closes. While pending, a forecast contributes no wins, losses or errors. Returns use the same adjustment vintage at both endpoints. A missing date or provider leaves the outcome pending. Direction compares a gain probability above 50% with a positive realized return. The decision check uses the base close and available fundamentals and news at issuance, which may differ from an intraday decision. A move above 2% counts for Buy, below −2% for No Buy, and between those boundaries for Wait. These descriptive thresholds pool different horizons. SPY is an ETF proxy for the S&P 500. Stock returns minus SPY returns use matched dates only, including reinvestment of reported SPY distributions for total-return series. Prices can move between the anchor close and issuance. This is a forecast comparison, not a trading simulation.
+
+### Optional tracker deployment
+
+Apply the forecast tracker migration in Supabase. Provision the SHA-256 digest of a dedicated random 32-byte hex token into the private writer table via an administrator connection, hashing the UTF-8 token string. Supply the token only as the server environment variable `STOCKLENS_TRACKER_KEY` alongside the existing Supabase URL and publishable key. Never use a service role key. Without the tracker configuration, standalone forecasts still work. Keep the writer table and ledger outside exposed schemas.
+
+A scheduled GitHub Actions job calls `POST /api/score-due` at 22:17 UTC on weekdays. Forecast requests also trigger a background check. This operation accepts no client prices or symbols. Each worker checks at most once per 15 minutes. A database lease limits a batch to 30 observations and delays retries for incomplete rows by four hours. Outages, backlogs and sleeping hosts can delay results. Monitor free storage as the ledger grows. The API reads a rolling year and retains older records in the database.
+
 ## Decision dashboard
 
 The dashboard loads daily history and owner-only IEX minute bars through `/api/dashboard/{symbol}`. It adds the most recent intraday trade to the chart and updates the active minute as trades arrive. The quote and watchlist use the same feed. Prices can differ from other exchanges. The price graph, the annualized return series and the daily trend inputs retain their labeled adjustment basis. Live trades never enter model training.
