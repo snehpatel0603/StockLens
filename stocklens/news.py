@@ -1,4 +1,4 @@
-"""Read-only, owner-only news. Keep original text in memory, never in logs."""
+"""Shared headline analysis and private Alpaca retrieval. Never log story text."""
 
 import re
 from datetime import UTC, datetime, timedelta
@@ -8,6 +8,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 import httpx
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 from . import alpaca, sentiment, yahoo
 
@@ -23,6 +24,37 @@ def link(value):
     except (ValueError, TypeError, AttributeError):
         pass
     return None
+
+
+def highlights(items):
+    """Select representative, distinct headlines from the already focused set."""
+    candidates = [i for i, item in enumerate(items) if item["focused"]][:50]
+    if len(candidates) <= 3:
+        return candidates
+    try:
+        vectors = TfidfVectorizer(
+            stop_words="english", ngram_range=(1, 2)
+        ).fit_transform(items[i]["title"] for i in candidates)
+    except ValueError:
+        return candidates[:3]
+    similarity = (vectors @ vectors.T).toarray()
+    centrality = similarity.mean(axis=1)
+    chosen = []
+    for _ in range(3):
+
+        def relevance(i):
+            item = items[candidates[i]]
+            repeated = max((similarity[i, j] for j in chosen), default=0)
+            tone = item["tone"]
+            novel = tone in ("Bullish", "Bearish") and all(
+                items[candidates[j]]["tone"] != tone for j in chosen
+            )
+            return centrality[i] + 0.12 * novel - 0.55 * repeated
+
+        chosen.append(
+            max((i for i in range(len(candidates)) if i not in chosen), key=relevance)
+        )
+    return [candidates[i] for i in chosen]
 
 
 def analyze(records, symbols, now):
@@ -70,6 +102,7 @@ def analyze(records, symbols, now):
     bull = sum(i["tone"] == "Bullish" for i in focused)
     return {
         "items": unique,
+        "highlights": highlights(unique),
         "negative": bear,
         "positive": bull,
         "pause": bear >= 2 and bear > bull,

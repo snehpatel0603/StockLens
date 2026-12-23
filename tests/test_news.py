@@ -149,3 +149,23 @@ def test_public_news_fallback_uses_eastern_dates_and_direct_mentions(monkeypatch
     assert first["focused"] and first["link"] == "https://finviz.com/news/example"
     assert not second["focused"] and second["link"] is None
     assert not public_news._feed("SPY", -1)["available"]
+
+
+def test_brief_selects_varied_focused_headlines_without_changing_tone():
+    records = [
+        item("Microsoft beats estimates and raises guidance"),
+        item("Earnings climb on record demand for cloud services"),
+        item("Company cuts guidance on weak demand"),
+        item("Energy company announces a new plant"),
+        item("Another stock tumbles", symbols=["TEST", "OTHER"]),
+    ]
+    result = news.analyze(records, ("TEST",), NOW)
+    indexes = result["highlights"]
+    assert len(set(indexes)) == 3
+    selected = [result["items"][i] for i in indexes]
+    assert all(row["focused"] for row in selected)
+    assert {"Bearish", "Bullish"} <= {row["tone"] for row in selected}
+    assert news.highlights([]) == []
+    assert news.highlights(
+        [{"focused": True, "title": "the", "tone": "Neutral"}] * 4
+    ) == [0, 1, 2]
