@@ -11,7 +11,15 @@ from threading import Thread
 from time import monotonic
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -30,6 +38,7 @@ from . import (
     public_news,
     research,
     sessions,
+    tracker,
     valuation,
     yahoo,
 )
@@ -225,13 +234,24 @@ def company_facts(symbol: str):
 
 
 @routes.get("/api/forecast/{symbol}")
-def calendar_forecast(request: Request, symbol: str):
+def calendar_forecast(request: Request, symbol: str, background: BackgroundTasks):
     snapshot = (
         alpaca.market(symbol)
         if request.app is personal or accounts.use_alpaca(request)
         else public_provider.market(symbol)
     )
-    return forecast.report(snapshot)
+    report = forecast.report(snapshot)
+    if report["status"] != "ok":
+        return report
+    if tracker.enabled():
+        background.add_task(tracker.settle)
+    return {**report, "tracking": tracker.record(snapshot, report)}
+
+
+@app.post("/api/score-due", status_code=204)
+def score_due():
+    # No arguments, credentials, account data or market data cross this boundary.
+    tracker.settle()
 
 
 @routes.get("/api/dashboard/{symbol}")
@@ -302,6 +322,7 @@ async def account_privacy(request: Request, call_next):
                 "/api/search",
                 "/api/dashboard/",
                 "/api/forecast/",
+                "/api/score-due",
                 "/api/research/",
                 "/api/disclosures/",
                 "/api/public-news/",
