@@ -1,5 +1,23 @@
 # StockLens forecast protocol
 
+## Calendar forecasts on the dashboard
+
+The separate `/api/forecast/{symbol}` experiment predicts the simple return to the first scheduled NYSE close on or after 7, 30 or 90 calendar days from the latest completed close. It takes the most recent uninterrupted run of 400–1,260 bars. Stale series and cached outage snapshots are withheld. Price-only feeds support a dollar estimate. Dividend-adjusted returns include distributions, so the UI displays returns only for those feeds. Intraday trades, current P/E snapshots, news sentiment and screening verdicts stay outside training.
+
+An equal-weight ensemble fits 24 depth-two regression trees each in LightGBM and XGBoost, using learning rate 0.05, minimum leaf size or Hessian weight 24, seed 17 and one CPU thread. Models are fitted on demand. A lock serializes training, and a 24-entry memory cache keys results by symbol, price source, return basis, rows and supplemental features.
+
+- The first seven inputs are the momentum, volatility and drawdown features described below. Finviz contributes same-day volume relative to the previous 20 sessions, trailing four-quarter reported earnings divided by that day's Finviz price, and year-over-year reported EPS change divided by the absolute prior EPS. A release becomes usable on the next trading day. Missing inputs remain missing.
+- Finviz Form 4 rows add the logarithm of one plus reported dollar purchases and sales separately and a count of purchases of at least $1 million per transaction. The 90-day lookback uses the filing date, excluding the forecast day itself. A trade on Monday filed on Wednesday first enters Thursday's forecast if Thursday is open. Proposed sales and exercises are excluded. With no qualifying observations these fields are missing. Models learn any association. A sale does not automatically imply a negative return.
+- Provider pages are snapshots. Earlier filings may be truncated, historical EPS and split adjustments may be revised, and transaction coverage is incomplete. Date filters prevent use of later releases, but these are not archived point-in-time data. Interpret the backtests as exploratory.
+
+### Calendar backtest
+
+After the first 96 labels have matured, split the remaining eligible forecast dates into five consecutive blocks. Before each block train only on outcomes ending strictly before its first date. Freeze the models for that block. Refit for the latest close using only labels ending strictly before it. No tuning uses test results.
+
+For each origin, add previously matured out-of-sample residuals to the point forecast. The middle 80% is a historical error range. Positive-return odds count the fraction above zero, adding a smoothing weight of 5/7 times the horizon to each side to reduce overconfidence from overlapping observations. This heuristic cannot guarantee calibrated probabilities. Scoring starts after 30 matured residuals and requires 10 scored observations. Report mean absolute return error against a zero-return baseline and the Brier score for positive returns. Observations overlap. A separate count greedily selects disjoint return periods and the UI flags fewer than ten. This comparison does not measure profitability.
+
+## Trading-session experiments on the research API
+
 `stocklens.model.evaluate(prices, days=days)` measures forecasting error for **one symbol at a time**. It predicts the next 21 observed rows' simple adjusted return, `adjusted[t+21] / adjusted[t] - 1`. A result of 0.03 means 3%. These forecasts are experimental. Price targets, fair-value assumptions and investor preferences never enter the training set.
 
 The API also returns a separate `weekly` experiment using `horizon=5`. Replace 21 by 5 for outcome length, purge, origin spacing and trade holding period, with first origin at row 194. The historical features are unchanged. Only ridge and zero compete on this denser grid to limit compute. A zero estimate means no supported directional forecast. Coverage and mean width must be compared at the same horizon.

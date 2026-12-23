@@ -72,6 +72,78 @@ function renderGroup(label, feed) {
   return group;
 }
 
+function renderFilings(data) {
+  const root = el("filings");
+  root.replaceChildren(node("h3", "Insider activity · Last 90 days"));
+  if (!data?.available) {
+    root.append(
+      node(
+        "small",
+        "Finviz disclosure data unavailable. Coverage varies by company.",
+      ),
+    );
+    return;
+  }
+  const rows = data.items;
+  const total = (action) =>
+    rows
+      .filter((r) => r.action === action)
+      .reduce((sum, r) => sum + r.value, 0);
+  const money = (n) => "$" + n.toLocaleString("en-US");
+  root.append(
+    node(
+      "p",
+      rows.length
+        ? "Purchases " +
+            money(total("Buy")) +
+            "  ·  Sales " +
+            money(total("Sale"))
+        : "No qualifying purchases or sales listed by Finviz.",
+    ),
+  );
+  const more = node("details", "");
+  const featured = rows.filter((r, i) => r.large_buy || i < 2);
+  more.append(
+    node("summary", "Show " + (rows.length - featured.length) + " more trades"),
+  );
+  for (const r of rows) {
+    const story = node("div", "");
+    story.className = "story";
+    const label = node(
+      "b",
+      (r.large_buy ? "Large purchase" : r.action) + " · " + money(r.value),
+    );
+    label.className = r.action === "Buy" ? "positive" : "negative";
+    const title = node("a", r.name + " · " + r.role);
+    title.href = r.url;
+    title.target = "_blank";
+    title.rel = "noopener noreferrer";
+    story.append(
+      label,
+      title,
+      node(
+        "small",
+        r.shares.toLocaleString("en-US") +
+          " shares · Traded " +
+          r.traded +
+          " · Filed " +
+          clock(r.filed) +
+          " · SEC Form 4",
+      ),
+    );
+    (featured.includes(r) ? root : more).append(story);
+  }
+  if (rows.length > featured.length) root.append(more);
+  root.append(
+    node(
+      "small",
+      "Finviz · Large purchases start at " +
+        money(data.large_threshold) +
+        ". Only disclosed Form 4 trades shown. Filings enter forecasts after the filing day. Sales may be prearranged.",
+    ),
+  );
+}
+
 export function newsPanel(api, onUpdate) {
   let timer,
     active,
@@ -81,6 +153,11 @@ export function newsPanel(api, onUpdate) {
     clearTimeout(timer);
     if (!active || document.hidden) return;
     const id = ++version;
+    api("disclosures/" + encodeURIComponent(active))
+      .catch(() => null)
+      .then((data) => {
+        if (id === version) renderFilings(data);
+      });
     let result;
     try {
       result = await api(
@@ -121,6 +198,7 @@ export function newsPanel(api, onUpdate) {
     clearTimeout(timer);
     el("news").hidden = !symbol;
     el("news-time").textContent = "";
+    el("filings").replaceChildren();
     el("news-lists").replaceChildren();
     if (symbol) check();
   };

@@ -212,7 +212,7 @@ def stock_page(symbol):
     return _stock_page(yahoo.normalize(symbol), int(monotonic() // 300))
 
 
-def delayed_market(symbol, now):
+def daily_chart(symbol):
     page = stock_page(symbol)
     match = re.search(r"\bvar\s+data\s*=\s*(?=\{)", page)
     if not match:
@@ -225,6 +225,17 @@ def delayed_market(symbol, now):
             or chart["instrument"] != "stock"
         ):
             return None
+        return chart
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+
+
+def delayed_market(symbol, now):
+    chart = daily_chart(symbol)
+    if not chart:
+        return None
+    page = stock_page(symbol)
+    try:
         today = now.astimezone(yahoo.NY).date()
         cutoff = sessions.latest_close(now - timedelta(minutes=20))
         rows = []

@@ -1339,3 +1339,51 @@ aside td:nth-child(5) small {
     font-size: 12px;
   }
 }
+#forecast-status {
+  color: var(--muted);
+  margin: 6px 0 14px;
+}
+#forecast-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+#forecast-cards section {
+  background: linear-gradient(140deg, #1c2543, #141b32);
+  border: 1px solid #313c61;
+  border-radius: 12px;
+  padding: 15px;
+  font-size: 14px;
+}
+#forecast-cards small,
+#forecast-cards b {
+  display: block;
+}
+#forecast-cards b {
+  font-size: 25px;
+  margin: 7px 0;
+}
+#forecast-cards .forecast-label {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid #334064;
+  color: #c4bcff;
+}
+#filings .story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+#filings .story b {
+  grid-column: 2;
+  grid-row: 1;
+}
+#filings .story small {
+  grid-column: 1 / -1;
+}
+@media (max-width: 600px) {
+  #filings .story {
+    display: flex;
+    flex-direction: column;
+  }
+}

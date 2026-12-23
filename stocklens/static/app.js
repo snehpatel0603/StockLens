@@ -1,3 +1,4 @@
+import { renderForecast } from "./forecast.js";
 import { watchlist, startLive } from "./watchlist.js";
 import { factsFor, eventDate } from "./facts.js";
 import { newsPanel } from "./news.js";
@@ -175,6 +176,7 @@ async function load(symbol, tryName = false) {
     $("return-basis").textContent = pricesOnly
       ? "Price returns exclude dividends"
       : "Adjusted for splits and dividends";
+    renderForecast(api, data, () => id === request);
     news = { loading: true };
     watchNews(data.symbol, !data.source.startsWith("Alpaca "));
     facts = null;

@@ -17,6 +17,14 @@ On Windows PowerShell, replace the first two lines with `py -3.12 -m venv .venv`
 
 Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
 
+## Forecasts and insider activity
+
+After a search, open **Return forecast** below the price chart. The 7-, 30- and 90-day estimates use the latest completed close. Expand the comparison to see whether the ensemble beat a flat forecast and how much history is available. The experiment does not change the Buy, Wait or No Buy screen. See [the protocol and limitations](MODEL.md#calendar-forecasts-on-the-dashboard).
+
+**News & sentiment** includes recent purchases and sales listed on Finviz with links to SEC Form 4 filings. A large purchase means at least $1 million in one reported transaction. This covers reporting insiders and certain beneficial owners. Anonymous trades and unreported purchases cannot be identified. Public and owner sessions see the same disclosure feed. The verified owner keeps Alpaca for the price series.
+
+The Docker image includes the OpenMP runtime. On a minimal Linux host install libgomp1 if absent. On macOS LightGBM may require libomp. The CPU models use no paid inference API.
+
 ## Decision dashboard
 
 The dashboard loads daily history and owner-only IEX minute bars through `/api/dashboard/{symbol}`. It adds the most recent intraday trade to the chart and updates the active minute as trades arrive. The quote and watchlist use the same feed. Prices can differ from other exchanges. The price graph, the annualized return series and the daily trend inputs retain their labeled adjustment basis. Live trades never enter model training.
@@ -102,6 +110,8 @@ flowchart LR
 
 | Request | Purpose |
 | --- | --- |
+| `GET /api/forecast/MSFT` | Calendar return estimates, historical errors, positive-return probabilities and benchmark results |
+| `GET /api/disclosures/MSFT` | Recent qualifying public Form 4 rows with SEC links |
 | `GET /api/search?q=Microsoft` | Find US equity candidates |
 | `GET /api/quote/MSFT` | Retrieve the last regular quote and completed daily close without model fitting |
 | `GET /api/research/MSFT?horizon=252&risk_free_rate=0.04` | Compute the report. Horizon is 1–2,520 trading sessions, risk-free rate is effective annual and affects Sharpe only |
