@@ -1,3 +1,4 @@
+import { createBrief } from "./brief.js";
 import { renderForecast } from "./forecast.js";
 import { watchlist, startLive } from "./watchlist.js";
 import { factsFor, eventDate } from "./facts.js";
@@ -102,12 +103,22 @@ document.addEventListener("click", (e) => {
   if (!$("search").contains(e.target)) choicesOff();
 });
 
-let news;
-const watchNews = newsPanel(api, (result) => {
-  news = result;
-  decision();
-});
+const brief = createBrief();
+let news, filings, forecast;
+const watchNews = newsPanel(
+  api,
+  (result) => {
+    news = result;
+    decision();
+  },
+  (data) => {
+    filings = data;
+    decision();
+  },
+);
 async function load(symbol, tryName = false) {
+  brief.reset();
+  filings = forecast = undefined;
   watchNews(null);
   news = null;
   choicesOff();
@@ -176,7 +187,12 @@ async function load(symbol, tryName = false) {
     $("return-basis").textContent = pricesOnly
       ? "Price returns exclude dividends"
       : "Adjusted for splits and dividends";
-    renderForecast(api, data, () => id === request);
+    renderForecast(api, data, () => id === request).then((result) => {
+      if (id === request) {
+        forecast = result ?? null;
+        decision();
+      }
+    });
     news = { loading: true };
     watchNews(data.symbol, !data.source.startsWith("Alpaca "));
     facts = null;
@@ -353,7 +369,27 @@ function decision() {
     range: zonePrices,
     reasons,
     impact,
+    positives,
+    concerns,
   } = withNews(assess(current, facts, price), news);
+  if (
+    facts &&
+    news &&
+    !news.loading &&
+    filings !== undefined &&
+    forecast !== undefined
+  )
+    brief.update({
+      symbol: current.symbol,
+      verdict,
+      positives,
+      concerns,
+      impact,
+      facts,
+      news,
+      filings,
+      forecast,
+    });
   $("news-impact").hidden = !impact;
   $("news-impact").textContent = impact || "";
   const tone =

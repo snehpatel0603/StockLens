@@ -144,7 +144,7 @@ function renderFilings(data) {
   );
 }
 
-export function newsPanel(api, onUpdate) {
+export function newsPanel(api, onUpdate, onFilings) {
   let timer,
     active,
     syndicated,
@@ -156,7 +156,10 @@ export function newsPanel(api, onUpdate) {
     api("disclosures/" + encodeURIComponent(active))
       .catch(() => null)
       .then((data) => {
-        if (id === version) renderFilings(data);
+        if (id === version) {
+          renderFilings(data);
+          onFilings(data);
+        }
       });
     let result;
     try {
