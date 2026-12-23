@@ -1,0 +1,14 @@
+name: Score due StockLens forecasts
+on:
+  schedule:
+    - cron: "17 22 * * 1-5"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  score:
+    if: github.repository == 'snehpatel0603/StockLens'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Request settlement of completed trading windows
+        run: curl --fail --silent --show-error --max-time 210 --retry 1 --request POST https://stocklens-5a2e.onrender.com/api/score-due
