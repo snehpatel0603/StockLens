@@ -21,7 +21,9 @@ from . import (
     accounts,
     alpaca,
     company,
+    disclosures,
     feeds,
+    forecast,
     markets,
     news,
     public_data,
@@ -162,6 +164,11 @@ def search(request: Request, q: str = Query(min_length=1, max_length=80)):
     return public_provider.search(q)
 
 
+@routes.get("/api/disclosures/{symbol}")
+def form_four(symbol: str):
+    return disclosures.report(symbol)
+
+
 @routes.get("/api/public-news/{symbol}")
 def syndicated_news(symbol: str):
     return public_news.report(yahoo.normalize(symbol))
@@ -215,6 +222,16 @@ def quote(request: Request, symbol: str):
 @routes.get("/api/facts/{symbol}")
 def company_facts(symbol: str):
     return company.facts(symbol)
+
+
+@routes.get("/api/forecast/{symbol}")
+def calendar_forecast(request: Request, symbol: str):
+    snapshot = (
+        alpaca.market(symbol)
+        if request.app is personal or accounts.use_alpaca(request)
+        else public_provider.market(symbol)
+    )
+    return forecast.report(snapshot)
 
 
 @routes.get("/api/dashboard/{symbol}")
@@ -284,7 +301,9 @@ async def account_privacy(request: Request, call_next):
             (
                 "/api/search",
                 "/api/dashboard/",
+                "/api/forecast/",
                 "/api/research/",
+                "/api/disclosures/",
                 "/api/public-news/",
                 "/api/facts/",
                 "/api/quote/",
