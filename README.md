@@ -17,11 +17,19 @@ On Windows PowerShell, replace the first two lines with `py -3.12 -m venv .venv`
 
 Open [StockLens](http://127.0.0.1:8866/) and enter a ticker such as AAPL. Try a new search or open a symbol directly, for example [MSFT](http://127.0.0.1:8866/?symbol=MSFT). Select the correct listing when names are ambiguous. Use the Analyze button to refresh. The quote is a timestamped regular-market observation that can be delayed. No automatic streaming feed is required.
 
+## Optional Groq outlook
+
+Set `GROQ_API_KEY` on the server only. After loading a stock, the dashboard requests `POST /api/context/{symbol}`. The server sends the ticker and selected public financial ratios, earnings results, company and market headlines and a Form 4 summary to Groq. No account data, Alpaca content, private prices, URLs, client prompts or watchlists are included. See Groq's terms and your provider data rights before enabling this feature. Remove the key to disable it.
+
+The public outlook is shared per ticker in memory for up to an hour. A new company headline or filing can prompt a refresh after ten minutes. Up to four calls per minute and thirty per rolling day are allowed per process. These counters reset on restart. They do not enforce a billing limit. Provider limits can be lower. Failures fall back to StockLens and optional on-device explanations. Llama 3.3 70B is requested first. A model retirement or missing model can trigger GPT-OSS 120B on Groq.
+
+Expand **Compare the AI experiment with StockLens** to inspect the first paired forecasts and their realized errors. The experiment cannot change the main forecast, entry range or decision. See [the experiment protocol](MODEL.md#groq-paired-experiment).
+
 ## Research brief
 
 Look below the assessment for **Research brief**. The default summary combines company checks, financial headline classification, ranked reporting, earnings dates, disclosures and backtest context when available. Select a numbered citation to jump to the evidence.
 
-On a compatible device and secure origin, choose **Explain with AI** to generate a plain-English explanation using the browser's built-in [Prompt API](https://developer.chrome.com/docs/ai/prompt-api). The browser may first offer **Download & explain** for a model of several GB. Availability depends on browser version, hardware, free storage and local policy. StockLens never starts the model download automatically. This integration needs no AI provider key, inference server or subscription. The browser receives only the selected research evidence for generation. StockLens sends no prompts to an external AI service and does not save generated text to the prediction ledger.
+On a compatible device and secure origin, choose **Explain with AI** to generate a plain-English explanation using the browser's built-in [Prompt API](https://developer.chrome.com/docs/ai/prompt-api). The browser may first offer **Download & explain** for a model of several GB. Availability depends on browser version, hardware, free storage and local policy. StockLens never starts the model download automatically. This integration needs no AI provider key, inference server or subscription. The browser receives only the selected research evidence for generation. This on-device feature sends no prompts to an external AI service and does not save generated text to the prediction ledger.
 
 The standard summary remains available if the browser has no compatible model, generation fails, or output validation fails. Citations identify inputs, not proof of correctness. The explanation cannot change a decision, price, buying range, forecast or score. Run `node tests/brief.mjs` and `node tests/decision.mjs` with Node 24 for the JS tests. The model interface is simulated in automated tests.
 

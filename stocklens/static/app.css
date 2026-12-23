@@ -1400,38 +1400,38 @@ aside td:nth-child(5) small {
 #brief {
   background: linear-gradient(120deg, #191e38, #10192c);
 }
-#brief-mode,
-#brief-points button {
+:is(#brief-mode, #groq-model),
+:is(#brief-points, #groq-points) button {
   color: #b7afff;
 }
-#brief-points {
+:is(#brief-points, #groq-points) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 18px;
   margin: 16px 0;
 }
-#brief-points p {
+:is(#brief-points, #groq-points) p {
   margin-bottom: 5px;
 }
-#brief-points section,
-#brief-evidence {
+:is(#brief-points, #groq-points) section,
+:is(#brief-evidence, #groq-evidence) {
   overflow-wrap: anywhere;
 }
-#brief-points button {
+:is(#brief-points, #groq-points) button {
   white-space: normal;
   font-size: 12px;
   padding: 2px 0;
   text-align: left;
 }
-#brief-evidence {
+:is(#brief-evidence, #groq-evidence) {
   color: var(--muted);
   font-size: 14px;
   padding-left: 20px;
 }
-#brief-evidence li {
+:is(#brief-evidence, #groq-evidence) li {
   padding: 5px;
 }
-#brief-evidence li:focus {
+:is(#brief-evidence, #groq-evidence) li:focus {
   color: var(--ink);
   outline: 1px solid var(--accent);
 }
@@ -1447,4 +1447,20 @@ aside td:nth-child(5) small {
   color: #101129;
   padding: 9px 15px;
   font-size: 14px;
+}
+
+#groq {
+  border-color: #574b8a;
+  background: linear-gradient(125deg, #211f41, #101d30);
+}
+#groq .line {
+  flex-wrap: wrap;
+}
+#groq-status {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+#groq details + details {
+  margin-top: 12px;
 }

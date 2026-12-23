@@ -1,3 +1,4 @@
+import { groqBrief } from "./groq.js";
 import { createBrief } from "./brief.js";
 import { renderForecast } from "./forecast.js";
 import { watchlist, startLive } from "./watchlist.js";
@@ -118,6 +119,7 @@ const watchNews = newsPanel(
 );
 async function load(symbol, tryName = false) {
   brief.reset();
+  $("groq").hidden = true;
   filings = forecast = undefined;
   watchNews(null);
   news = null;
@@ -190,6 +192,7 @@ async function load(symbol, tryName = false) {
     renderForecast(api, data, () => id === request).then((result) => {
       if (id === request) {
         forecast = result ?? null;
+        groqBrief(api, data.symbol, () => id === request);
         decision();
       }
     });

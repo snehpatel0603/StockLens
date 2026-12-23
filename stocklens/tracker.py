@@ -172,10 +172,8 @@ def summary(rows):
     }
 
 
-def record(snapshot, report):
-    if not enabled():
-        return {"status": "disabled"}
-    payload = {
+def payload_for(snapshot, report):
+    return {
         "symbol": snapshot.symbol,
         "source": snapshot.source,
         "basis": snapshot.return_basis,
@@ -193,6 +191,12 @@ def record(snapshot, report):
             if r["status"] == "ok"
         ],
     }
+
+
+def record(snapshot, report):
+    if not enabled():
+        return {"status": "disabled"}
+    payload = payload_for(snapshot, report)
     try:
         payload["verdict"] = verdict(snapshot)
         rows = rpc("record", payload)
@@ -295,3 +299,81 @@ def settle():
         _log.warning("Forecast scoring unavailable")
     finally:
         _gate.release()
+
+
+def compare(control, variant):
+    """Use one common realized return, only for predictions issued together."""
+    matched = []
+    first = {(r["origin"], r["target"], r["horizon"]): r for r in control}
+    for b in variant:
+        a = first.get((b["origin"], b["target"], b["horizon"]))
+        if not a or a["close_price"] != b["close_price"]:
+            continue
+        elapsed = datetime.fromisoformat(a["issued"]) - datetime.fromisoformat(
+            b["issued"]
+        )
+        if abs(elapsed.total_seconds()) > 120:
+            continue
+        matched.append((a, b))
+    results = []
+    for days in (7, 30, 90):
+        pairs = [(a, b) for a, b in matched if a["horizon"] == days]
+        if not pairs:
+            continue
+        closed = [(a, b) for a, b in pairs if a["actual"] is not None]
+        a, b = pairs[0]
+        results.append(
+            {
+                "days": days,
+                "origin": a["origin"],
+                "base": a["estimate"],
+                "adjusted": b["estimate"],
+                "scored": len(closed),
+                "pending": len(pairs) - len(closed),
+                "base_error": mean(abs(i["estimate"] - i["actual"]) for i, j in closed)
+                if closed
+                else None,
+                "adjusted_error": mean(
+                    abs(j["estimate"] - i["actual"]) for i, j in closed
+                )
+                if closed
+                else None,
+            }
+        )
+    return results
+
+
+def experiment(snapshot, report, context):
+    if not enabled():
+        return None
+    # Freeze a fresh matched control even if the main ledger predates AI availability.
+    control = payload_for(snapshot, report)
+    control["version"] = VERSION + "-paired-v1-" + context["model"]
+    direction = {"positive": 1, "negative": -1, "neutral": 0}[context["tone"]]
+    forecasts = []
+    for f in control["forecasts"]:
+        # A deliberately small, unvalidated news effect that decays by horizon.
+        shift = direction * {7: 0.0025, 30: 0.0015, 90: 0.0005}[f["days"]]
+        forecasts.append(
+            {
+                **f,
+                "estimated_return": max(-1.0, f["estimated_return"] + shift),
+                "positive_probability": min(
+                    1.0, max(0.0, f["positive_probability"] + 4 * shift)
+                ),
+            }
+        )
+    try:
+        a = rpc("record", control)
+        b = rpc(
+            "record",
+            {
+                **control,
+                "version": control["version"] + "-news",
+                "forecasts": forecasts,
+            },
+        )
+        return compare(a, b)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        _log.warning("AI comparison unavailable")
+        return None
