@@ -132,9 +132,23 @@ def folds(ends):
 
 def probability(prediction, errors, span):
     # Shrink overlapping observations toward even odds using effective sample size.
-    return float(
-        (np.count_nonzero(errors > -prediction) + span) / (len(errors) + 2 * span)
+    empirical = (np.count_nonzero(errors > -prediction) + span) / (
+        len(errors) + 2 * span
     )
+    # A weak directional estimate warrants conservative probability changes.
+    return float(0.5 + 0.25 * (empirical - 0.5))
+
+
+def weight(raw, actual, span):
+    """Start conservative. Increase tree exposure only with mature MAE evidence."""
+    if len(actual) < 30:
+        return 0.15
+    improvement = np.abs(actual) - np.abs(raw - actual)
+    # Approximate one independent observation per holding period.
+    noise = np.std(improvement) * np.sqrt(span / len(actual))
+    if noise < 1e-12:
+        return 0.15
+    return float(np.clip(0.15 + 0.15 * np.mean(improvement) / noise, 0.05, 0.75))
 
 
 def evaluate(days, prices, x, horizon):
@@ -144,9 +158,16 @@ def evaluate(days, prices, x, horizon):
     outcomes = prices[ends] / prices[: len(ends)] - 1
     span = horizon * 5 / 7
     residuals = []
+    raw = np.zeros(len(ends))
+    first = None
     records = []
     for training, block in folds(ends):
-        predictions = predict(x[:training], outcomes[:training], x[block])
+        if first is None:
+            first = int(block[0])
+        past = slice(first, training)
+        share = weight(raw[past], outcomes[past], span)
+        raw[block] = predict(x[:training], outcomes[:training], x[block])
+        predictions = share * raw[block]
         for i, pred in zip(block, predictions, strict=True):
             known = np.array([e for end, e in residuals if end < i])
             if len(known) >= 30:
@@ -156,17 +177,19 @@ def evaluate(days, prices, x, horizon):
                         float(pred),
                         float(outcomes[i]),
                         probability(pred, known, span),
+                        raw[i],
                     )
                 )
             residuals.append((ends[i], outcomes[i] - pred))
     if len(records) < 10:
         return {"days": horizon, "status": "insufficient_history"}
-    estimate = float(predict(x[: len(ends)], outcomes, x[-1:])[0])
+    share = weight(raw[first:], outcomes[first:], span)
+    estimate = share * float(predict(x[: len(ends)], outcomes, x[-1:])[0])
     errors = np.array([e for _, e in residuals])
     low, high = np.quantile(errors, [0.1, 0.9]) + estimate
     calendar, _ = sessions._schedule(days[-1].year, days[-1].year + 1)
     target = calendar[bisect_left(calendar, days[-1] + offset)]
-    _, pred, actual, prob = np.array(records).T
+    _, pred, actual, prob, original = np.array(records).T
     nonoverlapping = 0
     next_origin = 0
     for origin, *_ in records:
@@ -178,6 +201,7 @@ def evaluate(days, prices, x, horizon):
         "days": horizon,
         "target": target,
         "estimated_return": estimate,
+        "ensemble_weight": share,
         "positive_probability": probability(estimate, errors, span),
         "lower": max(-1.0, float(low)),
         "upper": max(-1.0, float(high)),
@@ -187,6 +211,7 @@ def evaluate(days, prices, x, horizon):
             "windows": len(records),
             "nonoverlapping": nonoverlapping,
             "mae": float(np.mean(abs(pred - actual))),
+            "original_mae": float(np.mean(abs(original - actual))),
             "flat_mae": float(np.mean(abs(actual))),
             "brier": float(np.mean((prob - (actual > 0)) ** 2)),
         },
