@@ -17,11 +17,12 @@ ROWS = [
         "text": "New product launched",
         "link": "https://example.org/story",
     },
+    {"id": 3, "source": "Earnings", "text": "EPS 2 vs estimate 1", "link": None},
 ]
 GOOD = {
-    "driver": {"id": 1, "text": "Growth remains positive."},
-    "risk": {"id": 2, "text": "Adoption is uncertain."},
-    "watch": {"id": 2, "text": "Check subsequent demand."},
+    "driver": {"id": 1},
+    "risk": {"id": 2},
+    "watch": {"id": 3},
     "tone": "positive",
     "news_id": 2,
 }
@@ -74,7 +75,7 @@ def test_evidence_allowlist(monkeypatch):
         {"text": "Buy the stock today", "id": 1},
         {"text": "Profit is $30", "id": 1},
         {"text": "<b>bad</b>", "id": 1},
-        {"text": "Unrelated article", "id": 3},
+        {"id": 4},
     ],
 )
 def test_unsafe_or_uncited_output(bad):
@@ -219,11 +220,14 @@ def test_model_retirement_and_budget(key, monkeypatch):
     assert len(calls) == 2
 
 
-def test_numeric_claim_must_match_the_specific_source():
-    driver = {"id": "1", "text": "Revenue growth was 5."}
-    assert groq.validate(json.dumps({"driver": driver}), ROWS)["points"][0]["id"] == 1
+def test_points_always_use_the_actual_cited_evidence():
+    data = groq.validate(json.dumps({"driver": {"id": "2"}, "risk": {"id": 2}}), ROWS)
+    assert data["points"] == [{"field": "driver", "id": 2, "text": ROWS[1]["text"]}]
     with pytest.raises(groq.InvalidBrief):
-        groq.validate(json.dumps({"driver": dict(driver, id=2)}), ROWS)
+        groq.validate(
+            json.dumps({"driver": {"id": 1, "text": "Insiders expect a decline."}}),
+            ROWS,
+        )
 
 
 def test_unusable_generation_retries_once(key, monkeypatch):

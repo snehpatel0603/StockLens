@@ -105,7 +105,7 @@ The default brief selects existing evidence using deterministic rules. Optional 
 
 ## Groq paired experiment
 
-Only a valid positive or negative label citing a public company headline can shift the experimental return. Market context, earnings and filings may inform the prose. An absent or invalid directional citation becomes neutral. Citation IDs and output structure are validated, but the model can still misinterpret its evidence. Only the separate experimental arm receives the adjustment.
+Only a valid positive or negative label citing a public company headline can shift the experimental return. Groq selects source IDs for the driver, risk and watch items. StockLens displays the corresponding evidence text directly and rejects generated prose in these items. An absent or invalid directional citation becomes neutral. Citation IDs and output structure are validated, but the model can still misinterpret its evidence. Only the separate experimental arm receives the adjustment.
 
 The 7-, 30- and 90-day shifts are respectively ±0.25, ±0.15 and ±0.05 percentage points of return and ±1, ±0.6 and ±0.2 percentage points of gain probability, clipped to valid bounds. These are fixed experimental assumptions, not calibrated effects. A neutral observation keeps the two predictions equal. Generated prose stays out of the ledger.
 

@@ -87,7 +87,7 @@ export async function groqBrief(api, symbol, active) {
     "Company news looks " +
     data.tone +
     (data.news_id ? " [" + data.news_id + "]" : "") +
-    ". AI can be wrong. Check the sources before acting.";
+    ". AI selected these sources. Headlines can be unverified and insider trades do not establish motives.";
   el("groq-sources").hidden = false;
   for (const row of data.evidence) {
     const li = add(sources, "li", row.source + " · ");
