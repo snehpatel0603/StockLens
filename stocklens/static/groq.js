@@ -104,7 +104,9 @@ export async function groqBrief(api, symbol, active) {
     add(
       section,
       "strong",
-      ["Main driver", "Downside risk", "What to watch"][i],
+      { driver: "Main driver", risk: "Downside risk", watch: "What to watch" }[
+        point.field
+      ] ?? ["Main driver", "Downside risk", "What to watch"][i],
     );
     add(section, "p", point.text);
     const cite = add(

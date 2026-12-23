@@ -78,8 +78,10 @@ def test_evidence_allowlist(monkeypatch):
     ],
 )
 def test_unsafe_or_uncited_output(bad):
-    with pytest.raises(ValueError):
-        groq.validate(json.dumps({**GOOD, "driver": bad}), ROWS)
+    cleaned = groq.validate(json.dumps({**GOOD, "driver": bad}), ROWS)
+    assert [p["field"] for p in cleaned["points"]] == ["risk", "watch"]
+    with pytest.raises(groq.InvalidBrief):
+        groq.validate(json.dumps({"driver": bad}), ROWS)
     assert groq.validate(json.dumps({**GOOD, "news_id": 1}), ROWS)["tone"] == "neutral"
 
 
@@ -215,3 +217,26 @@ def test_model_retirement_and_budget(key, monkeypatch):
     key[0] += 301
     assert groq.report("DEF") == {"status": "unavailable"}
     assert len(calls) == 2
+
+
+def test_numeric_claim_must_match_the_specific_source():
+    driver = {"id": "1", "text": "Revenue growth was 5."}
+    assert groq.validate(json.dumps({"driver": driver}), ROWS)["points"][0]["id"] == 1
+    with pytest.raises(groq.InvalidBrief):
+        groq.validate(json.dumps({"driver": dict(driver, id=2)}), ROWS)
+
+
+def test_unusable_generation_retries_once(key, monkeypatch):
+    calls = []
+
+    def post(url, **opts):
+        calls.append(opts["json"]["model"])
+        if len(calls) == 1:
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "{}"}}]}
+            )
+        return response()
+
+    monkeypatch.setattr(groq.httpx, "post", post)
+    assert groq.report("ABC")["model"] == groq.ALTERNATE
+    assert calls == [groq.MODEL, groq.ALTERNATE]
