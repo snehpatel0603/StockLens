@@ -32,6 +32,7 @@ from . import (
     disclosures,
     feeds,
     forecast,
+    groq,
     markets,
     news,
     public_data,
@@ -233,6 +234,30 @@ def company_facts(symbol: str):
     return company.facts(symbol)
 
 
+@routes.post("/api/context/{symbol}")
+def context(request: Request, symbol: str):
+    if request.headers.get("x-stocklens") != "1":
+        raise HTTPException(403, "Use the StockLens application.")
+    if not os.getenv("GROQ_API_KEY"):
+        return {"status": "disabled"}
+    snapshot = (
+        alpaca.market(symbol)
+        if request.app is personal or accounts.use_alpaca(request)
+        else public_provider.market(symbol)
+    )
+    # Only the normalized symbol crosses into the public research adapter.
+    result = groq.report(snapshot.symbol)
+    if result["status"] != "ok":
+        return result
+    report = forecast.report(snapshot)
+    experiment = (
+        tracker.experiment(snapshot, report, result)
+        if report["status"] == "ok"
+        else None
+    )
+    return {**result, "experiment": experiment}
+
+
 @routes.get("/api/forecast/{symbol}")
 def calendar_forecast(request: Request, symbol: str, background: BackgroundTasks):
     snapshot = (
@@ -322,6 +347,7 @@ async def account_privacy(request: Request, call_next):
                 "/api/search",
                 "/api/dashboard/",
                 "/api/forecast/",
+                "/api/context/",
                 "/api/score-due",
                 "/api/research/",
                 "/api/disclosures/",
