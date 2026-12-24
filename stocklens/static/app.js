@@ -4,7 +4,7 @@ import { renderForecast } from "./forecast.js";
 import { watchlist, startLive } from "./watchlist.js";
 import { factsFor, eventDate } from "./facts.js";
 import { newsPanel } from "./news.js";
-import { assess, outcome, withNews } from "./decision.js";
+import { assess, outcome, withNews, withLearning } from "./decision.js";
 import { plot, usd, pct, sign, zone, teal } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -105,7 +105,7 @@ document.addEventListener("click", (e) => {
 });
 
 const brief = createBrief();
-let news, filings, forecast;
+let news, filings, forecast, aiLearning;
 const watchNews = newsPanel(
   api,
   (result) => {
@@ -120,7 +120,7 @@ const watchNews = newsPanel(
 async function load(symbol, tryName = false) {
   brief.reset();
   $("groq").hidden = true;
-  filings = forecast = undefined;
+  filings = forecast = aiLearning = undefined;
   watchNews(null);
   news = null;
   choicesOff();
@@ -192,7 +192,22 @@ async function load(symbol, tryName = false) {
     renderForecast(api, data, () => id === request).then((result) => {
       if (id === request) {
         forecast = result ?? null;
-        groqBrief(api, data.symbol, () => id === request);
+        groqBrief(api, data.symbol, () => id === request).then((context) => {
+          if (
+            id !== request ||
+            !context ||
+            !forecast ||
+            context.source !== forecast.source ||
+            context.as_of !== forecast.as_of ||
+            context.close !== forecast.close
+          )
+            return;
+          aiLearning =
+            context.tone === "negative"
+              ? context.experiment?.map((row) => row.learning)
+              : undefined;
+          decision();
+        });
         decision();
       }
     });
@@ -374,7 +389,11 @@ function decision() {
     impact,
     positives,
     concerns,
-  } = withNews(assess(current, facts, price), news);
+  } = withLearning(
+    withNews(assess(current, facts, price), news),
+    forecast?.tracking?.learning,
+    aiLearning,
+  );
   if (
     facts &&
     news &&

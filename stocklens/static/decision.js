@@ -161,3 +161,22 @@ export function withNews(base, news) {
       reason + " The financial checks already indicate " + base.verdict + ".",
   };
 }
+
+export function withLearning(base, ml, ai) {
+  if (base.verdict !== "Buy") return base;
+  const warning = (rows) =>
+    rows?.some((p) => p?.days === 7 && p.status === "active" && p.pause);
+  const name = warning(ml) ? "ML" : warning(ai) ? "AI news" : null;
+  if (!name) return base;
+  const reason =
+    "The adjusted 7-day " +
+    name +
+    " forecast points to a loss with less than a 50% chance of a gain.";
+  return {
+    ...base,
+    verdict: "Wait",
+    impact: "The learned " + name + " adjustment changed Buy to Wait.",
+    concerns: [reason, ...base.concerns],
+    reasons: [reason, ...base.reasons],
+  };
+}

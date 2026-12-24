@@ -14,6 +14,7 @@ from . import (
     alpaca,
     company,
     feeds,
+    learning,
     news,
     public_data,
     public_news,
@@ -202,7 +203,18 @@ def record(snapshot, report):
         rows = rpc("record", payload)
         if not any(r["origin"] == payload["origin"] for r in rows):
             return {"status": "unavailable"}
-        return summary(rows)
+        summary_data = summary(rows)
+        summary_data["learning"] = [
+            learning.apply(
+                learning.calibrated(
+                    [(r, None) for r in rows], r["horizon"], payload["origin"]
+                ),
+                r,
+            )
+            for r in rows
+            if r["origin"] == payload["origin"] and r["close_price"] == payload["close"]
+        ]
+        return summary_data
     except (httpx.HTTPError, ValueError, TypeError, KeyError, yahoo.ProviderError):
         _log.warning("Forecast tracking unavailable")
         return {"status": "unavailable"}
@@ -301,7 +313,7 @@ def settle():
         _gate.release()
 
 
-def compare(control, variant):
+def compare(control, variant, anchor=None):
     """Use one common realized return, only for predictions issued together."""
     matched = []
     first = {(r["origin"], r["target"], r["horizon"]): r for r in control}
@@ -321,11 +333,21 @@ def compare(control, variant):
         if not pairs:
             continue
         closed = [(a, b) for a, b in pairs if a["actual"] is not None]
-        a, b = pairs[0]
+        a, b = max(pairs, key=lambda pair: pair[0]["origin"])
+        profile = None
+        if (
+            anchor
+            and a["origin"] == anchor["origin"]
+            and a["close_price"] == anchor["close"]
+        ):
+            profile = learning.apply(
+                learning.calibrated(pairs, days, a["origin"], news=True), a, b
+            )
         results.append(
             {
                 "days": days,
                 "origin": a["origin"],
+                "learning": profile,
                 "base": a["estimate"],
                 "adjusted": b["estimate"],
                 "scored": len(closed),
@@ -373,7 +395,7 @@ def experiment(snapshot, report, context):
                 "forecasts": forecasts,
             },
         )
-        return compare(a, b)
+        return compare(a, b, control)
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         _log.warning("AI comparison unavailable")
         return None

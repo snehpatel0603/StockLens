@@ -52,3 +52,24 @@ assert.equal(
 );
 assert.equal(withNews(signal(), { loading: true }).verdict, "Wait");
 assert.equal(withNews(signal(), {}).verdict, "Buy");
+
+const { withLearning } = await import("../stocklens/static/decision.js");
+const screen = { verdict: "Buy", reasons: [], concerns: [], range: [98, 101] };
+const flag = { days: 7, status: "active", pause: true };
+for (const profiles of [
+  [[flag], undefined],
+  [undefined, [flag]],
+]) {
+  const adjusted = withLearning(screen, ...profiles);
+  assert.equal(adjusted.verdict, "Wait");
+  assert.deepEqual(adjusted.range, screen.range);
+}
+for (const verdict of ["Wait", "No Buy"])
+  assert.equal(withLearning({ ...screen, verdict }, [flag]).verdict, verdict);
+for (const p of [
+  null,
+  { ...flag, days: 30 },
+  { ...flag, status: "collecting" },
+  { ...flag, pause: false },
+])
+  assert.equal(withLearning(screen, [p]), screen);

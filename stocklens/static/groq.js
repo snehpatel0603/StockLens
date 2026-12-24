@@ -1,3 +1,4 @@
+import { learningLabel } from "./forecast.js";
 import { pct, sign } from "./charts.js";
 const el = (id) => document.getElementById(id);
 function add(root, tag, text) {
@@ -15,6 +16,13 @@ function comparison(rows) {
     "First estimates from " +
     rows[0].origin +
     " · Average errors use only completed pairs from the past year. Lower is better.";
+  for (const r of rows)
+    if (r.learning)
+      add(
+        el("groq-results"),
+        "p",
+        learningLabel(r.learning, r.days + "-day AI"),
+      );
   const table = add(el("groq-results"), "table", "");
   const head = table.createTHead().insertRow();
   for (const h of [
@@ -121,4 +129,5 @@ export async function groqBrief(api, symbol, active) {
     };
   });
   comparison(data.experiment);
+  return data;
 }
