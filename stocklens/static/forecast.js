@@ -80,6 +80,9 @@ export async function renderForecast(api, data, active) {
       Math.round(f.positive_probability * 100) + "% chance of gain",
     );
     add(card, "small", "Range " + pct(f.lower) + " to " + pct(f.upper));
+    const profile = report.tracking?.learning?.find((r) => r.days === f.days);
+    if (profile)
+      add(card, "small", learningLabel(profile, "ML"), "forecast-label");
     const test = f.backtest;
     const label =
       test.nonoverlapping < 10
@@ -216,5 +219,33 @@ function scorecard(report) {
       r.actual == null ? "Pending" : pct(r.actual),
       pct(r.spy),
     ]),
+  );
+}
+
+export function learningLabel(p, name) {
+  const label = name + " · ";
+  if (p.status === "collecting")
+    return (
+      label +
+      p.count +
+      " eligible outcomes · Learning needs at least 36 across separate periods."
+    );
+  if (p.status !== "active")
+    return (
+      label +
+      "Original estimate retained after " +
+      p.tested +
+      " validation cases."
+    );
+  return (
+    label +
+    "Adjusted " +
+    sign(p.estimate) +
+    pct(p.estimate) +
+    " · " +
+    pct(p.probability) +
+    " chance of gain · Tested on " +
+    p.tested +
+    " later outcomes."
   );
 }

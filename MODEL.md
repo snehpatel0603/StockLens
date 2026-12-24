@@ -109,4 +109,19 @@ Only a valid positive or negative label citing a public company headline can shi
 
 The 7-, 30- and 90-day shifts are respectively ±0.25, ±0.15 and ±0.05 percentage points of return and ±1, ±0.6 and ±0.2 percentage points of gain probability, clipped to valid bounds. These are fixed experimental assumptions, not calibrated effects. A neutral observation keeps the two predictions equal. Generated prose stays out of the ledger.
 
-The ledger stores a new pair of versions per model, source and return basis. The control copies the numerical forecast at the same time as the experiment, even if the original dashboard forecast was recorded earlier. Only matched origin, target, horizon and closing price with issue times at most two minutes apart qualify. Both mean absolute errors use the same realized control return. Each first issue remains immutable. Coverage depends on Groq availability, so the sample can be selective. No automatic promotion is performed.
+The ledger stores a new pair of versions per model, source and return basis. The control copies the numerical forecast at the same time as the experiment, even if the original dashboard forecast was recorded earlier. Only matched origin, target, horizon and closing price with issue times at most two minutes apart qualify. Both mean absolute errors use the same realized control return. Each first issue remains immutable. Coverage depends on Groq availability, so the sample can be selective. The experimental prediction never replaces the original.
+
+
+## Learning from completed forecasts
+
+The weekday scoring job settles available outcomes after the close. On each new lookup the server rebuilds two small calibration models from the past year of first issues for that ticker, feed, return basis and horizon. Repeat searches for one close cannot multiply its weight. No additional Groq calls, training service or account identifiers are needed. Groq weights do not change.
+
+Only settled targets strictly before the current anchor qualify. Forecasts issued at or after 9:30 a.m. Eastern on the next weekday are excluded, even across holidays. This limits intraday hindsight but does not eliminate after-hours information. For AI, both issues must qualify, use the same model family and match as described above. Neutral pairs carry no information about news weight and are skipped.
+
+For each horizon, reserve the latest 12 or more eligible origins spanning at least that horizon. Training requires at least 24 earlier origins spanning at least the horizon with targets strictly before validation begins. Overlap within each block, repeated testing and search selection can bias results. The minimum is a safeguard, not proof of predictive power.
+
+* ML applies one quarter of the median realized minus estimated return, capped at ±0.5 percentage points. Gain odds use one quarter of the mean binary residual, capped at ±3 points.
+* AI weights the fixed news adjustment by training mean absolute error reduction divided by mean absolute shift, clipped to [0,1]. The two adjustments are displayed separately and never added together.
+* Both mean absolute return error and Brier score must improve by more than 0.000001 on validation, and absolute errors must fall on a majority of cases. The check repeats on each lookup. Failing it restores the baseline. The scorecard still measures original first issues, not the adjusted screen.
+
+Only a seven-day adjustment lowering both the estimate below zero and the gain probability below 50% can pause Buy. AI additionally requires the latest tone to be negative and the dashboard anchor to match. Neither layer initiates a Buy, overrides No Buy or changes the price range. Long horizons and rarely searched stocks may never collect enough eligible outcomes.

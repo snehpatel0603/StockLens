@@ -367,6 +367,9 @@
                     low and below 98% of the annual high. Forward P/E must be
                     positive, at most 30 and no more than 10% above a positive
                     trailing P/E. Upcoming earnings within a week pause a Buy.
+                    A tested 7-day ML or AI adjustment can also pause a Buy
+                    when both return and gain odds deteriorate, the expected
+                    return is negative and the chance of a gain is below 50%.
                   </p>
                   <p>
                     A broken trend, nonpositive earnings, falling sales and
@@ -396,12 +399,12 @@
                   <p id="groq-anchor"></p>
                   <div class="scroll" id="groq-results"></div>
                   <p>
-                    Only the experimental forecast changes. Positive or negative
+                    In the comparison below, positive or negative
                     company news shifts the 7-, 30- and 90-day estimates by
                     0.25, 0.15 and 0.05 percentage points. Neutral news leaves
                     them unchanged. Both versions are frozen together at first
                     issue. Later news can change this brief without revising the
-                    experiment.
+                    experiment. AI learning counts only directional pairs.
                   </p>
                 </details>
               </article>
@@ -500,8 +503,12 @@
                     Dates roll forward to the next trading day. The range uses
                     the middle 80% of previous forecast errors. Upside odds use
                     past errors and lean toward 50% to limit overconfidence.
-                    Neither is guaranteed. These forecasts do not change the
-                    Buy, Wait or No Buy decision.
+                    The original forecasts stay visible. StockLens learns from
+                    earlier completed forecasts, then checks for smaller return
+                    and probability errors on later cases. It needs at least
+                    24 training and 12 validation cases for each adjustment.
+                    A learned 7-day downside warning can move Buy to Wait.
+                    Neither accuracy nor improvement is guaranteed.
                   </p>
                 </details>
               </article>
@@ -526,7 +533,7 @@
                   <p>
                     Direction compares the chance of gain with 50%. The recorded
                     screen uses the anchor close and available company and news
-                    data at issue. It can differ from the live screen. A Buy
+                    data at issue, before learned adjustments. It can differ from the live screen. A Buy
                     counts as a hit above +2%, No Buy below −2%, and Wait within
                     ±2%. Screen scores pool horizons. Overlapping windows are
                     related.

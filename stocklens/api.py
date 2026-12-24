@@ -255,7 +255,13 @@ def context(request: Request, symbol: str):
         if report["status"] == "ok"
         else None
     )
-    return {**result, "experiment": experiment}
+    return {
+        **result,
+        "experiment": experiment,
+        "source": snapshot.source,
+        "as_of": report.get("as_of"),
+        "close": report.get("close"),
+    }
 
 
 @routes.get("/api/forecast/{symbol}")

@@ -23,7 +23,7 @@ Set `GROQ_API_KEY` on the server only. After loading a stock, the dashboard requ
 
 Groq selects evidence for each point and assesses news sentiment. StockLens displays the cited evidence directly. The public outlook is shared per ticker in memory for up to an hour. A new company headline or filing can prompt a refresh after ten minutes. Up to four calls per minute and thirty per rolling day are allowed per process. These counters reset on restart. They do not enforce a billing limit. Provider limits can be lower. Failures fall back to StockLens and optional on-device explanations. GPT-OSS 120B is requested first on Groq. A model retirement, missing model or unusable output can trigger Llama 3.3 70B. Failed requests are cached for one minute and provider cooldowns still apply.
 
-Expand **Compare the AI experiment with StockLens** to inspect the first paired forecasts and their realized errors. The experiment cannot change the main forecast, entry range or decision. See [the experiment protocol](MODEL.md#groq-paired-experiment).
+Expand **Compare the AI experiment with StockLens** to inspect the first paired forecasts and their realized errors. The original forecasts and entry range stay fixed. A [learned downside warning](MODEL.md#learning-from-completed-forecasts) can pause a Buy. See [the experiment protocol](MODEL.md#groq-paired-experiment).
 
 ## Research brief
 
