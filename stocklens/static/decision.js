@@ -180,3 +180,81 @@ export function withLearning(base, ml, ai) {
     reasons: [reason, ...base.reasons],
   };
 }
+
+// A business can be profitable and growing even when the entry screen says wait.
+export function business(f, now = Date.now()) {
+  if (!f) return "Checking…";
+  const age = now - Date.parse(f.as_of);
+  const quarters = f.quarters ?? [];
+  const latest = now - Date.parse(quarters[0]?.date);
+  if (
+    !(age >= 0 && age <= 7 * 86400000) ||
+    ![f.eps, f.revenue_growth, f.eps_growth].every(Number.isFinite) ||
+    quarters.length !== 4 ||
+    !(latest >= 0 && latest <= 150 * 86400000) ||
+    quarters.some((q) => outcome(q) === "Unknown")
+  )
+    return "Limited data";
+  const beats = quarters.filter((q) => outcome(q) === "Beat").length;
+  const misses = quarters.filter((q) => outcome(q) === "Miss").length;
+  if (f.eps <= 0 || (f.revenue_growth < 0 && f.eps_growth < 0) || misses >= 3)
+    return "Weak";
+  return f.revenue_growth > 0 && f.eps_growth > 0 && beats >= 2 && misses <= 1
+    ? "Strong"
+    : "Mixed";
+}
+
+export function entryToday(data, price, range, verdict, now = Date.now()) {
+  if (
+    !range ||
+    data.quality.stale_sessions ||
+    data.retry_after ||
+    now - Date.parse(data.as_of) > 7 * 86400000
+  )
+    return "Unclear";
+  if (verdict === "Buy") return "Favorable";
+  if (verdict === "No Buy") return "Avoid";
+  if (price > range[1]) return "Wait · above range";
+  if (price < range[0]) return "Wait · below range";
+  return "Wait · in range";
+}
+
+export function peerScreen(f, candidates, now = Date.now()) {
+  const eligible = (x) =>
+    x &&
+    x.industry &&
+    x.industry === f.industry &&
+    x.source &&
+    x.source === f.source &&
+    x.forward > 0 &&
+    Number.isFinite(x.forward) &&
+    business(x, now) !== "Limited data" &&
+    Math.abs(Date.parse(x.as_of) - Date.parse(f.as_of)) <= 3 * 86400000;
+  if (!eligible(f)) return { count: 0 };
+  const comparisons = [];
+  let count = 0;
+  for (const p of candidates) {
+    const meta = f.peers?.find((m) => m.symbol === p?.symbol);
+    if (!meta || p.symbol === f.symbol || !eligible(p)) continue;
+    count++;
+    if (
+      business(p, now) !== "Strong" ||
+      p.forward > 30 ||
+      !(p.pe > 0) ||
+      p.forward > p.pe * 1.1
+    )
+      continue;
+    const edges = [];
+    if (p.revenue_growth - f.revenue_growth >= 1)
+      edges.push("faster sales growth");
+    if (p.eps_growth - f.eps_growth >= 1) edges.push("faster EPS growth");
+    if (p.forward <= f.forward * 0.95) edges.push("lower forward P/E");
+    if (edges.length >= 2) comparisons.push({ p, meta, edges });
+  }
+  return {
+    count,
+    pick: comparisons.sort(
+      (a, b) => b.edges.length - a.edges.length || a.p.forward - b.p.forward,
+    )[0],
+  };
+}

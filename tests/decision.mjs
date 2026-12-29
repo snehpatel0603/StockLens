@@ -73,3 +73,42 @@ for (const p of [
   { ...flag, pause: false },
 ])
   assert.equal(withLearning(screen, [p]), screen);
+
+const { business, entryToday, peerScreen } = await import(
+  "../stocklens/static/decision.js"
+);
+assert.equal(business(facts, now), "Strong");
+assert.equal(business({ ...facts, eps: -1 }, now), "Weak");
+assert.equal(business({ ...facts, revenue_growth: 0 }, now), "Mixed");
+assert.equal(business({ ...facts, eps_growth: null }, now), "Limited data");
+assert.equal(business(facts, now + 9 * 86400000), "Limited data");
+assert.equal(
+  entryToday(data, 120, [95, 105], "Wait", now),
+  "Wait · above range",
+);
+assert.equal(entryToday(data, 100, [95, 105], "No Buy", now), "Avoid");
+assert.equal(entryToday(data, 100, [95, 105], "Buy", now), "Favorable");
+const focus = {
+  ...facts,
+  symbol: "AAA",
+  source: "Finviz",
+  industry: "Software",
+  peers: [{ symbol: "BBB" }],
+};
+const other = { ...focus, symbol: "BBB", forward: 14, revenue_growth: 14 };
+assert.equal(peerScreen(focus, [other], now).pick.p.symbol, "BBB");
+for (const override of [
+  { symbol: "CCC" },
+  { industry: "Hotels" },
+  { source: "Other" },
+  { forward: null },
+  { forward: 19 },
+  { eps: -1 },
+  { quarters: [] },
+  { as_of: "2026-12-16" },
+  { forward: 34, eps_growth: 15 },
+])
+  assert.equal(
+    peerScreen(focus, [{ ...other, ...override }], now).pick,
+    undefined,
+  );
