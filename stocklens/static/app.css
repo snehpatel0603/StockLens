@@ -1464,3 +1464,59 @@ aside td:nth-child(5) small {
 #groq details + details {
   margin-top: 12px;
 }
+
+.lab {
+  background: linear-gradient(115deg, #1d2140, #101a30);
+  border-color: #484373;
+  padding-block: 0;
+}
+#experiments {
+  margin: 0;
+}
+#experiments > summary {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px 16px;
+  list-style: none;
+  padding: 18px 0;
+  cursor: pointer;
+}
+#experiments > summary::-webkit-details-marker {
+  display: none;
+}
+#experiments > summary span {
+  font-size: 18px;
+  color: #e0dbff;
+}
+#experiments > summary small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+#experiments > summary::after {
+  content: "+";
+  color: #b7afff;
+  font-size: 22px;
+  line-height: 1;
+}
+#experiments[open] > summary::after {
+  content: "−";
+}
+#experiments > section {
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+@media (max-width: 600px) {
+  #experiments > summary {
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+  }
+  #experiments > summary small {
+    grid-column: 1;
+  }
+  #experiments > summary::after {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
