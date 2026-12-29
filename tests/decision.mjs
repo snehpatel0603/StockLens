@@ -112,3 +112,45 @@ for (const override of [
     peerScreen(focus, [{ ...other, ...override }], now).pick,
     undefined,
   );
+
+const { summarize } = await import("../stocklens/static/highlights.js");
+const position = {
+  symbol: "ABC",
+  price: 100,
+  day: data.as_of,
+  change: -0.04,
+  facts,
+  news: { company: quiet, market: quiet },
+  data: {
+    ...data,
+    quality: { ...data.quality, stale_sessions: 0 },
+    closes: data.history.map((r) => r[1]),
+  },
+};
+const summary = summarize(
+  [
+    position,
+    { ...position, symbol: "XYZ", change: 0.06, price: 130 },
+    { ...position, symbol: "OLD", day: "2026-12-20", change: -0.3 },
+    { ...position, symbol: "PAUSED", news: { company: adverse }, change: 0 },
+    { ...position, symbol: "UNKNOWN", facts: null, change: null },
+    { ...position, symbol: "ERROR", data: null },
+    {
+      ...position,
+      symbol: "STALE",
+      data: { ...position.data, retry_after: 30 },
+    },
+  ],
+  now,
+);
+assert.deepEqual(
+  summary.buys.map((x) => x.symbol),
+  ["ABC"],
+);
+assert.equal(summary.moves.length, 3);
+assert.equal(summary.gains[0].symbol, "XYZ");
+assert.equal(summary.drops.length, 1);
+assert.equal(summary.drawdowns.length, 2);
+assert.equal(summarize([{ ...position, news: null }], now).pending.length, 1);
+assert.equal(summarize([], now).current.length, 0);
+assert.equal(summarize([position], now + 10 * 86400000).buys.length, 0);

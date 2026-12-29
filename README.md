@@ -62,6 +62,12 @@ Apply the [daily queue migration](supabase/migrations/20261229182119_daily_forec
 
 The **Experiments** disclosure below the main research contains forecasts, AI outlook, comparison, research brief and track record. It starts collapsed. Opening it does not create more requests.
 
+## Watchlist highlights
+
+Signed-in accounts with saved symbols see a summary on the overview page. The newest available session is labeled in Eastern time. The breadth bar counts stocks with known session changes. Stale histories, retry snapshots and older sessions are excluded. The largest moves appear first, with declines of 3% or more marked separately. A second list measures falls of at least 20% from a recent 52-week high. The watchlist has no cost basis, so neither is an account return.
+
+The optional quote parameter `screen=true` includes the last 200 dashboard closes and session quality for the existing assessment. Only financial Buy candidates request headline checks. Limited news is labeled. Opening a report runs the full forecast and any learned adjustments, so its verdict can differ. Overview updates reuse watchlist quote refreshes and owner IEX ticks. The overview itself never starts ML training, forecast tracking or Groq requests.
+
 ## Decision dashboard
 
 **Company quality** summarizes profitability, year-over-year revenue and EPS growth, and the last four earnings surprises. Strong means positive EPS, growing revenue and EPS, at least two beats and at most one miss. Weak means nonpositive EPS, both growth rates negative or three or more misses. Other complete cases are mixed. Missing or stale inputs show limited data. **Entry today** follows the existing verdict and describes the latest available price relative to the buying range when waiting.
