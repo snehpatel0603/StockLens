@@ -208,7 +208,7 @@ def live(request: Request, symbols: str = Query(min_length=1, max_length=800)):
 
 
 @routes.get("/api/quote/{symbol}")
-def quote(request: Request, symbol: str):
+def quote(request: Request, symbol: str, screen: bool = False):
     """Latest available close and optional delayed regular-market observation."""
     snapshot = market(request, symbol)
     result = research.quote(snapshot)
@@ -227,6 +227,11 @@ def quote(request: Request, symbol: str):
             ]
         ):
             change = adjusted / rows[-2][2] - 1
+    if screen and rows:
+        # Share the dashboard's exact split/return adjustments and session audit.
+        dashboard = research.report(snapshot, dashboard=True)
+        result["quality"] = dashboard["quality"]
+        result["closes"] = [value for _, value in dashboard["history"][-200:]]
     return {**result, "session_return": change}
 
 

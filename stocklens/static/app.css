@@ -1556,3 +1556,138 @@ aside td:nth-child(5) small {
     justify-content: space-between;
   }
 }
+
+#highlights:not([hidden]) + .hero {
+  display: none;
+}
+#back-overview {
+  display: inline-block;
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--accent);
+}
+#highlights {
+  min-width: 0;
+  padding: clamp(16px, 2.1vw, 28px);
+  background: linear-gradient(125deg, #1c2040, #101a30 65%);
+  border: 1px solid #383b65;
+  border-radius: 18px;
+}
+#highlights h2 {
+  font-size: clamp(20px, 2.2vw, 28px);
+  letter-spacing: -0.7px;
+}
+#highlights small,
+#coverage,
+.focus-grid p {
+  font-size: 13px;
+  color: var(--muted);
+}
+#highlights .line {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+#coverage {
+  margin: 4px 0 14px;
+}
+#breadth {
+  font-size: 13px;
+  font-weight: 600;
+}
+.breadth-track {
+  display: flex;
+  overflow: hidden;
+  border-radius: 8px;
+  height: 7px;
+  margin-bottom: 6px;
+}
+.breadth-track i {
+  background: #637094;
+}
+.breadth-track i:first-child {
+  background: #6fe4d3;
+}
+.breadth-track i:last-child {
+  background: var(--red);
+}
+.focus-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 14px;
+}
+.focus-grid > section {
+  border: 1px solid #303959;
+  border-radius: 12px;
+  background: #0c1225b3;
+  padding: 14px 16px;
+}
+.focus-grid h3 {
+  margin: 0 0 6px;
+}
+.focus-grid p {
+  margin: 10px 0 0;
+}
+.focus-grid button {
+  display: flex;
+  width: 100%;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 9px 0;
+  border-top: 1px solid #27304a;
+  font-size: 14px;
+  text-align: left;
+}
+.focus-grid button small {
+  font-weight: 400;
+}
+.focus-grid button span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.focus-grid details {
+  margin: 4px 0 0;
+}
+.focus-grid summary,
+#highlights > details {
+  font-size: 13px;
+}
+@media (max-width: 960px) {
+  .workspace:has(#landing:not([hidden]) #highlights:not([hidden])) .desk {
+    order: -1;
+  }
+  #landing:has(#highlights:not([hidden])) :is(.shortlist, .picks) {
+    display: none;
+  }
+}
+@media (max-width: 650px), (min-width: 961px) and (max-width: 1240px) {
+  .focus-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .focus-grid > section {
+    padding: 12px;
+  }
+}
+@media (min-width: 370px) and (max-width: 650px) {
+  .focus-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .focus-grid > section {
+    padding: 10px;
+  }
+  .focus-grid h3 {
+    font-size: 13px;
+  }
+  .focus-grid button {
+    gap: 1px 4px;
+    padding-block: 6px;
+    font-size: 13px;
+  }
+  #highlights .focus-grid button small {
+    width: 100%;
+    order: 1;
+    font-size: 11px;
+  }
+}

@@ -146,6 +146,10 @@ def test_quote_and_report_use_same_snapshot_without_mixing_partial_bars(upstream
     assert quote["quote"]["price"] == 130
     assert quote["as_of"] == "2025-01-13"
     assert quote["last_close"] == 110
+    assert "closes" not in quote
+    screened = client.get("/api/quote/brk.b?screen=true").json()
+    assert screened["closes"] == [200, 160, 100, 110]
+    assert screened["quality"]["contiguous_rows"] == 2
     result = client.get("/api/research/BRK-B?horizon=63&risk_free_rate=0.03").json()
     assert result["history"] == [
         ["2025-01-06", 200],

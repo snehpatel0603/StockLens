@@ -276,6 +276,7 @@ async function load(symbol, tryName = false) {
       if (tryName && [404, 502].includes(e.status)) return find(true);
       status(e.message);
       $("landing").hidden = false;
+      document.dispatchEvent(new Event("overview-open"));
     }
   }
 }
@@ -394,7 +395,7 @@ async function showPeer(f, data, id) {
   const detail = $("peer-detail"),
     line = $("peer-line");
   const candidates =
-    f.forward > 0 && business(f) !== "Limited data" ? f.peers ?? [] : [];
+    f.forward > 0 && business(f) !== "Limited data" ? (f.peers ?? []) : [];
   const peers = await Promise.all(
     candidates.slice(0, 3).map((m) => factsFor(m.symbol)),
   );
@@ -586,6 +587,21 @@ function details() {
       : "Checking estimates…";
 }
 const updateSaved = personal ? () => {} : watchlist(load);
+$("back-overview").onclick = (event) => {
+  event.preventDefault();
+  request++;
+  watchNews(null);
+  brief.reset();
+  current = null;
+  $("company").hidden = true;
+  $("landing").hidden = false;
+  $("ticker").textContent = $("query").value = "";
+  document.title = "StockLens · Equity research";
+  history.replaceState(null, "", "/");
+  updateSaved();
+  document.dispatchEvent(new Event("overview-open"));
+  $("highlights").scrollIntoView({ block: "start" });
+};
 const initial = new URLSearchParams(location.search).get("symbol");
 $("explore").onclick = () => {
   $("query").focus();

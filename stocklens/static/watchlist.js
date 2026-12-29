@@ -1,4 +1,5 @@
-import { watchFacts } from "./facts.js";
+import { highlights } from "./highlights.js";
+import { factsFor, watchFacts } from "./facts.js";
 // The browser holds only an HttpOnly session cookie. Saved symbols live in Postgres.
 const el = (id) => document.getElementById(id);
 async function send(path, method = "GET", body) {
@@ -25,6 +26,7 @@ export function watchlist(load) {
     signedIn = false,
     busy = false,
     generation = 0;
+  const overview = highlights(load, send);
   const dialog = el("auth");
   const message = () => el(dialog.open ? "auth-message" : "account-message");
   el("login-button").onclick = () => dialog.showModal();
@@ -48,6 +50,7 @@ export function watchlist(load) {
   function reset() {
     generation++;
     signedIn = false;
+    overview.show(false);
     symbols.clear();
     el("saved").replaceChildren();
     for (const id of ["handle", "avatar", "account-email", "account-feed"])
@@ -80,6 +83,23 @@ export function watchlist(load) {
     const id = ++generation;
     const rows = Array.from(el("saved").rows);
     el("refresh").classList.add("fetching");
+    for (const row of rows) {
+      const item = {
+        ...row.summary,
+        symbol: row.dataset.symbol,
+        finished: false,
+        news: null,
+        checking: false,
+      };
+      row.summary = item;
+      row.updateHighlight = (trade, change) =>
+        overview.quote(row, row.summary.data, trade, change);
+      factsFor(item.symbol).then((facts) => {
+        item.facts = facts;
+        overview.schedule();
+      });
+    }
+    overview.schedule();
     async function worker() {
       while (rows.length && generation === id) {
         const row = rows.shift();
@@ -87,7 +107,7 @@ export function watchlist(load) {
         const when = row.querySelector("small");
         try {
           const data = await send(
-            "quote/" + encodeURIComponent(row.dataset.symbol),
+            "quote/" + encodeURIComponent(row.dataset.symbol) + "?screen=true",
           );
           if (id !== generation) return;
           row.dataset.day = data.as_of || "";
@@ -96,9 +116,19 @@ export function watchlist(load) {
           if (
             row.dataset.time &&
             Date.parse(row.dataset.time) > Date.parse(trade?.time || 0) &&
-            row.dataset.day === row.dataset.previous
-          )
+            row.dataset.day === row.dataset.previous &&
+            row.lastTrade
+          ) {
+            overview.quote(
+              row,
+              data,
+              row.lastTrade,
+              row.lastTrade.price / data.last_close - 1,
+            );
             continue;
+          }
+          row.lastTrade = trade;
+          overview.quote(row, data, trade, data.session_return);
           row.dataset.time = trade?.time || "";
           const stamp = trade
             ? new Date(trade.time).toLocaleString("en-US", {
@@ -127,6 +157,7 @@ export function watchlist(load) {
             message().textContent = "Session expired. Sign in again.";
             return;
           }
+          overview.quote(row, null, null, null);
           price.textContent = change.textContent = "—";
           when.textContent = "Unavailable";
           row.title = error.message;
@@ -140,6 +171,7 @@ export function watchlist(load) {
     const rows = await send("watchlist");
     symbols = new Set(rows.map((row) => row.symbol));
     el("saved").replaceChildren();
+    overview.show(signedIn && symbols.size > 0);
     el("count").textContent = symbols.size;
     el("empty-list").hidden = !!symbols.size;
     for (const symbol of symbols) {
@@ -224,6 +256,7 @@ export function watchlist(load) {
     run(async () => {
       generation++;
       await send("account", "DELETE");
+      reset();
       location.replace("/");
     });
   function save(symbol) {
@@ -323,6 +356,7 @@ export function startLive(request) {
             continue;
           row.dataset.time = trade.time;
           row.dataset.previous = data.previous;
+          row.lastTrade = trade;
           row.cells[1].textContent = usd(trade.price);
           const when = stamp.format(new Date(trade.time)) + " ET";
           row.querySelector("small").textContent = when;
@@ -333,9 +367,11 @@ export function startLive(request) {
             Number(row.dataset.close) > 0
           ) {
             const delta = trade.price / Number(row.dataset.close) - 1;
+            row.updateHighlight?.(trade, delta);
             change.textContent = sign(delta) + pct(delta);
             change.className = zone(delta);
           } else {
+            row.updateHighlight?.(trade, null);
             change.textContent = "—";
             change.className = "";
           }

@@ -178,6 +178,54 @@
         </aside>
         <div class="desk">
           <section id="landing">
+            <section id="highlights" hidden aria-labelledby="highlights-title">
+              <div class="line spread">
+                <h2 id="highlights-title">Watchlist highlights</h2>
+                <small id="highlight-day"></small>
+              </div>
+              <p id="coverage"></p>
+              <div id="breadth" hidden>
+                <div class="breadth-track" aria-hidden="true">
+                  <i></i><i></i><i></i>
+                </div>
+                <div class="line spread">
+                  <span class="positive" id="advancers"></span>
+                  <span id="unchanged"></span>
+                  <span class="negative" id="decliners"></span>
+                </div>
+              </div>
+              <div class="focus-grid">
+                <section>
+                  <h3>Buy candidates</h3>
+                  <div id="opportunities"></div>
+                </section>
+                <section>
+                  <h3>Biggest drops</h3>
+                  <div id="declines"></div>
+                </section>
+                <section>
+                  <h3>Biggest gains</h3>
+                  <div id="gains"></div>
+                </section>
+                <section>
+                  <h3>20%+ below 52-week high</h3>
+                  <div id="drawdowns"></div>
+                </section>
+              </div>
+              <small
+                >Changes are for the session shown. Prices may be delayed.
+                Personal gains and losses require a purchase price.</small
+              >
+              <details>
+                <summary>How highlights work</summary>
+                <p>
+                  Buy candidates pass the financial, price and news screen. Open
+                  a stock to check its latest assessment, including any learned
+                  adjustments. A drop of 3% or more in one session is flagged.
+                  Distance from the 52-week high is measured separately.
+                </p>
+              </details>
+            </section>
             <div class="hero">
               <div class="eyebrow"><i></i> US equity research</div>
               <h1>See the stock.<br /><span>Know the risk.</span></h1>
@@ -321,6 +369,7 @@
           </section>
           <div id="status" role="status" hidden></div>
           <section id="company" hidden>
+            <a href="/" id="back-overview" hidden>← Watchlist overview</a>
             <div class="identity">
               <div>
                 <div class="line">
