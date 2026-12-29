@@ -1,14 +1,59 @@
-name: Score due StockLens forecasts
+name: Daily StockLens forecasts
 on:
   schedule:
     - cron: "17 22 * * 1-5"
+    - cron: "47 23 * * 1-5"
   workflow_dispatch:
-permissions: {}
+permissions:
+  id-token: write
+concurrency:
+  group: stocklens-after-close
+  cancel-in-progress: false
 jobs:
-  score:
-    if: github.repository == 'snehpatel0603/StockLens'
+  daily:
+    if: github.repository == 'snehpatel0603/StockLens' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 70
     steps:
-      - name: Request settlement of completed trading windows
-        run: curl --fail --silent --show-error --max-time 210 --retry 1 --request POST https://stocklens-5a2e.onrender.com/api/score-due
+      - name: Issue forecasts and score outstanding targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          renew=0
+          request() {
+            if (( SECONDS >= renew )); then
+              token=$(curl -fsS --retry 2 --max-time 20 \
+                -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+                "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=stocklens-daily" | jq -er .value)
+              echo "::add-mask::$token"
+              renew=$((SECONDS + 180))
+            fi
+            result=$(curl -fsS --max-time 240 --retry 2 --retry-delay 8 \
+              -X POST -H "Authorization: Bearer $token" \
+              "https://stocklens-5a2e.onrender.com/api/daily/$1")
+          }
+          remaining=0
+          saved=0
+          for i in {1..141}; do
+            request forecast
+            case "$(jq -er .state <<<"$result")" in
+              closed) echo "Outside the after-close session"; break ;;
+              done) remaining=$(jq -er .incomplete <<<"$result"); break ;;
+              saved) saved=$((saved+1)) ;;
+              deferred) echo "Provider or history unavailable for one forecast" ;;
+              *) exit 1 ;;
+            esac
+            sleep 2
+          done
+          echo "Forecasts saved this run $saved. Incomplete $remaining."
+          for i in {1..20}; do
+            request settle
+            count=$(jq -er .count <<<"$result")
+            echo "Checked $count due rows"
+            if (( count < 30 )); then break; fi
+            sleep 2
+          done
+          if (( remaining > 0 )); then
+            echo "::warning::$remaining forecasts unavailable. See the next scheduled run."
+            if (( saved == 0 )); then exit 1; fi
+          fi

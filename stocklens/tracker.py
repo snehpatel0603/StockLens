@@ -32,10 +32,10 @@ def enabled():
     return bool(accounts.settings() and os.getenv("STOCKLENS_TRACKER_KEY"))
 
 
-def rpc(operation, payload):
+def rpc(operation, payload, *, daily=False):
     url, key = accounts.settings()
     response = accounts.HTTP.post(
-        url + "/rest/v1/rpc/stocklens_tracker",
+        url + "/rest/v1/rpc/" + ("stocklens_daily" if daily else "stocklens_tracker"),
         headers={
             "apikey": key,
             "x-stocklens-tracker": os.environ["STOCKLENS_TRACKER_KEY"],
@@ -275,21 +275,24 @@ def load(symbol, source, now):
     return feeds.market(symbol)
 
 
-def settle():
+def settle(*, scheduled=False):
     """Run a bounded batch with no caller-supplied symbols or prices."""
     global _next
     if not enabled() or not _gate.acquire(blocking=False):
         return
     try:
-        if monotonic() < _next:
+        if not scheduled and monotonic() < _next:
             return
         _next = monotonic() + 900
         now = datetime.now(UTC)
         through = sessions.latest_close(now - timedelta(minutes=30))
         due = rpc("due", {"through": through.isoformat()})
         if not due:
-            return
-        prices, dividends = spy_series(now)
+            return 0
+        try:
+            prices, dividends = spy_series(now)
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, yahoo.ProviderError):
+            prices, dividends = {}, None
         snapshots = {}
         results = []
         for item in due:
@@ -307,6 +310,7 @@ def settle():
                 }
             )
         rpc("settle", {"results": results})
+        return len(results)
     except (httpx.HTTPError, ValueError, TypeError, KeyError, yahoo.ProviderError):
         _log.warning("Forecast scoring unavailable")
     finally:

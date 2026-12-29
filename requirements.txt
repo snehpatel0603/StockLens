@@ -8,3 +8,4 @@ httpx==0.28.1
 lightgbm==4.6.0
 xgboost-cpu==3.0.4 ; sys_platform == 'linux' and platform_machine == 'x86_64'
 xgboost==3.0.4 ; sys_platform != 'linux' or platform_machine != 'x86_64'
+PyJWT[crypto]==2.15.1
