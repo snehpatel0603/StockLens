@@ -29,6 +29,7 @@ from . import (
     accounts,
     alpaca,
     company,
+    daily,
     disclosures,
     feeds,
     forecast,
@@ -279,6 +280,19 @@ def calendar_forecast(request: Request, symbol: str, background: BackgroundTasks
     return {**report, "tracking": tracker.record(snapshot, report)}
 
 
+@app.post("/api/daily/{phase}", include_in_schema=False)
+def scheduled(phase: str, request: Request):
+    daily.authorize(request.headers.get("authorization", ""))
+    if phase == "forecast":
+        return daily.step()
+    if phase == "settle":
+        count = tracker.settle(scheduled=True)
+        if count is None:
+            raise HTTPException(503, "Scoring unavailable")
+        return {"count": count}
+    raise HTTPException(404, "Unknown phase")
+
+
 @app.post("/api/score-due", status_code=204)
 def score_due():
     # No arguments, credentials, account data or market data cross this boundary.
@@ -355,6 +369,7 @@ async def account_privacy(request: Request, call_next):
                 "/api/forecast/",
                 "/api/context/",
                 "/api/score-due",
+                "/api/daily/",
                 "/api/research/",
                 "/api/disclosures/",
                 "/api/public-news/",

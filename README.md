@@ -51,7 +51,16 @@ The first outcomes appear after the target closes. While pending, a forecast con
 
 Apply the forecast tracker migration in Supabase. Provision the SHA-256 digest of a dedicated random 32-byte hex token into the private writer table via an administrator connection, hashing the UTF-8 token string. Supply the token only as the server environment variable `STOCKLENS_TRACKER_KEY` alongside the existing Supabase URL and publishable key. Never use a service role key. Without the tracker configuration, standalone forecasts still work. Keep the writer table and ledger outside exposed schemas.
 
-A scheduled GitHub Actions job calls `POST /api/score-due` at 22:17 UTC on weekdays. Forecast requests also trigger a background check. This operation accepts no client prices or symbols. Each worker checks at most once per 15 minutes. A database lease limits a batch to 30 observations and delays retries for incomplete rows by four hours. Outages, backlogs and sleeping hosts can delay results. Monitor free storage as the ledger grows. The API reads a rolling year and retains older records in the database.
+### Automatic forecasts after the close
+
+Apply the [daily queue migration](supabase/migrations/20261229182119_daily_forecasting.sql) after the tracker. The [GitHub Actions workflow](.github/workflows/score.yml) runs at 22:17 and 23:47 UTC Monday through Friday. It uses short-lived GitHub OIDC tokens scoped to this repository's main-branch workflow. Database and market credentials stay on Render. Forks must update both workflow and server identity checks.
+
+* The server checks the NYSE calendar and waits 45 minutes beyond the scheduled close. Only a fresh history ending on that session qualifies. No holiday runs or retroactive predictions. Each invocation processes one queue item and returns status only.
+* The first pass freezes 50 [core tickers](stocklens/daily.py) on the private feed when configured, otherwise public. Add up to ten distinct recent forecast searches per feed from the past 14 days. Deduplicate within each feed. Private results remain private. Automated forecasts do not keep themselves on the recent list. Up to four recent names per feed may request an AI comparison within existing limits. Missing AI never blocks the original forecast.
+* The second pass retries incomplete items after a 35-minute lease. A failed price feed or insufficient history can leave gaps. Original forecasts are immutable. Review saved and incomplete counts in Actions. The queue keeps 30 days of operational history.
+* Each workflow also checks up to twenty batches of 30 due outcomes. Website visits retain the throttled fallback scoring path. Outstanding data can be retried after four hours. The scorecard uses one year of history. Monitor database storage, API limits and runner usage as coverage grows.
+
+The **Experiments** disclosure below the main research contains forecasts, AI outlook, comparison, research brief and track record. It starts collapsed. Opening it does not create more requests.
 
 ## Decision dashboard
 
