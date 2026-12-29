@@ -51,3 +51,21 @@ def test_missing_fundamentals_not_zero(monkeypatch):
     f = company._facts("TEST", TODAY, 123)
     assert f["low"] is None and f["high"] is None and not f["quarters"]
     assert company.number("NaN") is None
+
+
+def test_segment_checks_industry_ticker_and_peer_list():
+    page = """"ticker":"TEST"
+    <a href="/screener/stocks?v=111&f=industry_oil" title="Oil &amp; Gas">
+    <a href="/screener?t=TEST,PEER,OTHER,PEER">Peers</a>
+    <span data-boxover-ticker="OTHER" data-boxover-company="Other" data-boxover-industry="Banks">
+    <span data-boxover-ticker="PEER" data-boxover-company="Peer Inc" data-boxover-industry="Oil &amp; Gas">
+    <span data-boxover-ticker="INDEX" data-boxover-company="Index" data-boxover-industry="Oil &amp; Gas">"""
+    assert company.segment(page, "TEST") == {
+        "industry": "Oil & Gas",
+        "peers": [{"symbol": "PEER", "name": "Peer Inc"}],
+    }
+    assert company.segment(page, "OTHER") == {}
+    assert (
+        company.segment(page.replace("Oil &amp; Gas", "Exchange Traded Fund"), "TEST")
+        == {}
+    )

@@ -4,7 +4,15 @@ import { renderForecast } from "./forecast.js";
 import { watchlist, startLive } from "./watchlist.js";
 import { factsFor, eventDate } from "./facts.js";
 import { newsPanel } from "./news.js";
-import { assess, outcome, withNews, withLearning } from "./decision.js";
+import {
+  business,
+  entryToday,
+  peerScreen,
+  assess,
+  outcome,
+  withNews,
+  withLearning,
+} from "./decision.js";
 import { plot, usd, pct, sign, zone, teal } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -214,6 +222,7 @@ async function load(symbol, tryName = false) {
     news = { loading: true };
     watchNews(data.symbol, !data.source.startsWith("Alpaca "));
     facts = null;
+    $("peer-line").hidden = $("peer-detail").hidden = true;
     lastTrade = null;
     ticks = (data.minutes || []).map(([t, v]) => [Date.parse(t), v]);
     range = ticks.length || data.quote?.source === "Alpaca IEX" ? "Live" : "1Y";
@@ -229,6 +238,7 @@ async function load(symbol, tryName = false) {
     factsFor(data.symbol).then((result) => {
       if (current !== data) return;
       facts = result;
+      showPeer(result, data, id);
       details();
       decision();
     });
@@ -380,6 +390,56 @@ for (const b of $("ranges").children)
     draw();
   };
 
+async function showPeer(f, data, id) {
+  const detail = $("peer-detail"),
+    line = $("peer-line");
+  const candidates =
+    f.forward > 0 && business(f) !== "Limited data" ? f.peers ?? [] : [];
+  const peers = await Promise.all(
+    candidates.slice(0, 3).map((m) => factsFor(m.symbol)),
+  );
+  if (current !== data || request !== id) return;
+  const { count, pick } = peerScreen(f, peers);
+  detail.hidden = false;
+  if (!pick) {
+    detail.textContent = count
+      ? "No clear alternative among " +
+        count +
+        (count === 1 ? " comparable peer in " : " comparable peers in ") +
+        f.industry +
+        "."
+      : "Insufficient comparable industry data to suggest another company.";
+    return;
+  }
+  const { p, meta, edges } = pick;
+  const link = document.createElement("a");
+  link.href = "?symbol=" + encodeURIComponent(p.symbol);
+  link.textContent = p.symbol;
+  link.title = meta.name + " · " + f.industry;
+  link.setAttribute(
+    "aria-label",
+    "Research " + meta.name + " (" + p.symbol + ")",
+  );
+  line.replaceChildren("Compare ", link, " · " + edges.join(", "));
+  line.hidden = false;
+  const metrics = (x) =>
+    x.symbol +
+    " · Sales growth " +
+    x.revenue_growth.toFixed(1) +
+    "% · EPS growth " +
+    x.eps_growth.toFixed(1) +
+    "% · Forward P/E " +
+    x.forward.toFixed(1) +
+    "×";
+  detail.replaceChildren(
+    meta.name + " · " + f.industry + " · " + p.source,
+    document.createElement("br"),
+    metrics(p),
+    document.createElement("br"),
+    metrics(f),
+  );
+}
+
 function decision() {
   const price = lastTrade?.price ?? current.last_close;
   const {
@@ -418,6 +478,23 @@ function decision() {
     verdict === "No Buy" ? "negative" : verdict === "Buy" ? "positive" : "wait";
   $("signal").className = tone;
   $("signal").textContent = verdict;
+  const quality = business(facts);
+  $("quality-answer").textContent = quality;
+  $("quality-answer").className =
+    quality === "Strong"
+      ? "positive"
+      : quality === "Weak"
+        ? "negative"
+        : quality === "Mixed"
+          ? "wait"
+          : "";
+  $("timing-answer").textContent = entryToday(
+    current,
+    price,
+    zonePrices,
+    verdict,
+  );
+  $("timing-answer").className = tone;
   $("range-label").textContent =
     verdict === "No Buy" ? "Buying range · High risk" : "Buying range";
   $("buy-zone").className = verdict === "No Buy" ? "negative" : "";
@@ -433,13 +510,13 @@ function decision() {
     $("track").firstElementChild.style.left =
       Math.max(0, Math.min(100, ((price - lo) / (hi - lo)) * 100)) + "%";
   $("why").replaceChildren(
-    ...reasons.slice(0, 2).map((text) => {
+    ...reasons.slice(0, 1).map((text) => {
       const li = document.createElement("li");
       li.textContent = text;
       return li;
     }),
   );
-  $("all-reasons").textContent = reasons.slice(2).join(" ");
+  $("all-reasons").textContent = reasons.slice(1).join(" ");
 }
 
 function details() {

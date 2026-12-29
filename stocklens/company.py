@@ -5,6 +5,7 @@ import math
 import re
 from datetime import date, datetime, timedelta
 from functools import lru_cache
+from html import unescape
 from threading import BoundedSemaphore
 from time import monotonic
 
@@ -61,6 +62,44 @@ def summary(page, symbol, today):
     except ValueError:
         pass
     return result
+
+
+def segment(page, symbol):
+    """Only use the named Peers row and the quoted company's industry."""
+    if f'"ticker":"{symbol}"' not in page:
+        return {}
+    category = re.search(
+        r'<a\s+href="[^"]*f=industry_[^"]+"[^>]{0,300}title="([^"]{1,100})"', page
+    )
+    if not category:
+        return {}
+    industry = unescape(category[1]).strip()
+    if (
+        not industry
+        or "fund" in industry.lower()
+        or industry in {"ETF", "Shell Companies"}
+    ):
+        return {}
+    links = re.search(r'href="/screener\?t=([A-Z0-9.,-]{1,400})">Peers</a>', page)
+    peers = []
+    if links and links[1].split(",")[0].replace(".", "-") == symbol:
+        tickers = set(links[1].split(",")[1:])
+        for code, name, group in re.findall(
+            r'data-boxover-ticker="([^"]+)" data-boxover-company="([^"]+)" data-boxover-industry="([^"]+)"',
+            page[links.end() : links.end() + 24000],
+        ):
+            ticker = code.replace(".", "-")
+            if (
+                code in tickers
+                and ticker != symbol
+                and yahoo.SYMBOL.fullmatch(ticker)
+                and unescape(group).strip() == industry
+            ):
+                peers.append({"symbol": ticker, "name": unescape(name)[:70]})
+                tickers.remove(code)
+                if len(peers) == 3:
+                    break
+    return {"industry": industry, "peers": peers}
 
 
 def finviz(page, symbol, today):
@@ -161,8 +200,11 @@ def _facts(symbol, today, bucket):
     except _ERRORS:
         pass
     try:
-        backup, rows = finviz(public_data.stock_page(symbol), symbol, today)
+        page = public_data.stock_page(symbol)
+        backup, rows = finviz(page, symbol, today)
         info = info or backup
+        if backup:
+            info.update(segment(page, symbol))
         if rows:
             via = "Finviz"
     except _ERRORS:
